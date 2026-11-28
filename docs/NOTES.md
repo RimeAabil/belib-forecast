@@ -154,6 +154,12 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 | 28 Nov | Skipped Neon's AI-agent setup prompt | Built for JavaScript apps; manual setup teaches more |
 | 28 Nov | Collector writes sorted `points.csv` and `state/latest.csv` | Git stores only real changes |
 | 28 Nov | First history endpoint: average arrivals per hour of the day at a station | A "popular times" view built from the event history |
+| 28 Nov | API container receives the database URLs through `env_file: .env` in `compose.yaml`; full URLs in `.env` (no `${...}`) | The secret is passed to the running container, never copied into the image |
+| 28 Nov | Station activity shown in the map popup as a 24-bar chart, current hour highlighted | Live status and history in one place, like "popular times" |
+| 28 Nov | History loaded only when a popup opens (`ActivityChart` component) | A few small requests instead of 399 at page load |
+| 28 Nov | Client-side cache per station (`Map`) and `AbortController` on close | History changes slowly; no repeated calls; no updates to closed popups |
+| 28 Nov | Bars scaled to the station's busiest hour, with the daily total as a caption | Every station's pattern is readable whatever its volume |
+| 28 Nov | Run either the development servers or Docker, not both | Both use port 8000 for the API |
 
 ---
 
@@ -172,6 +178,8 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 - [ ] Weekday vs weekend: how different are the patterns? (rerun on Mon 30 Nov)
 - [ ] Do the arrondissement differences hold over more days? Are they related to the number of points per arrondissement?
 - [ ] Is "arrivals per hour" the right history metric for the popup, or should it be occupancy per hour?
+  - 28 Nov: first test on 19 Rue Tronchet (8e): no arrivals 0–4 h, activity from 5 h, peaks at 9–10 h and 13 h, about 28 arrivals per day. Values are coarse (multiples of about 0.33) with only 3 days of data.
+- [ ] Should the popup separate weekdays and weekends once enough data is available?
 - [ ] Does the Paris API have call limits? (matters if polling becomes more frequent)
 
 ---
@@ -254,7 +262,7 @@ belib-forecast/
 |---|---|---|
 | Development: API | `uv run fastapi dev src/belib_forecast/api.py` | http://127.0.0.1:8000 (docs: `/docs`) |
 | Development: frontend | `cd frontend && npm run dev` | http://localhost:5173 |
-| Docker: whole app | `docker compose up --build` | http://localhost:8080 (API on port 8000) |
+| Docker: whole app | `docker compose up --build` (stop the development API first: same port 8000) | http://localhost:8080 (API on port 8000) |
 | Notebook | `uv run jupyter lab` | http://localhost:8888 |
 | Load data into Postgres (manual) | `uv run src/belib_forecast/load_to_db.py ~/projects/belib-data` | — |
 
@@ -275,6 +283,20 @@ belib-forecast/
 | Database URL | `.env` (laptop), GitHub secret `DATABASE_URL` (Actions) | Full URL; no quotes in the GitHub secret |
 
 Rules: never commit, paste in a chat or show in a screenshot; rotate immediately if exposed; `.env` is listed in `.gitignore` and `.dockerignore`; check `git status` before every commit.
+
+### API endpoints
+
+| Endpoint | Source | Returns |
+|---|---|---|
+| `GET /health` | — | `{"status": "ok"}` |
+| `GET /points` | Paris API (cached 60 s) | All points; filters `statut`, `arrondissement` |
+| `GET /points/{id_pdc}` | Paris API (cached 60 s) | One point, or 404 |
+| `GET /stats` | Paris API (cached 60 s) | Count of points by status |
+| `GET /arrondissements` | Paris API (cached 60 s) | Free and total points per arrondissement |
+| `GET /stations` | Paris API (cached 60 s) | Points grouped by address (399 stations) |
+| `GET /stations/activity?adresse=...` | Postgres | Average arrivals per hour of the day (24 rows), or 404 |
+
+Example: `curl -s -G http://localhost:8000/stations/activity --data-urlencode "adresse=19 Rue Tronchet 75008 Paris"`
 
 ### Token
 
