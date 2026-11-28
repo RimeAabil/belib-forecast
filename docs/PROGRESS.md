@@ -12,11 +12,12 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 | Part | Status | Details |
 |---|---|---|
 | Data collection (24/7) | Done | cron-job.org → GitHub Actions → `data` branch, every 5 minutes |
-| Backend (FastAPI) | Done | `/health`, `/points`, `/points/{id_pdc}`, `/stats`, `/arrondissements` |
-| Frontend (React + Leaflet) | In progress | Live map working; station grouping and auto-refresh to confirm |
-| Docker | In progress | Dockerfiles and `compose.yaml` written; full `docker compose up` run to confirm |
+| Database loading (24/7) | Done | cron-job.org → GitHub Actions → Postgres on Neon, every hour at minute 7 |
+| Database (Postgres on Neon) | Done | Tables `points`, `events`, `runs`; 45,198 events at first load |
+| Backend (FastAPI) | Done | Live endpoints + first history endpoint `/stations/activity` (to verify on real data) |
+| Frontend (React + Leaflet) | Done | Station map (399 stations), refreshes every minute |
+| Docker | Done | `docker compose up --build` works; API container needs the database URL (`env_file`) |
 | Exploratory analysis | Done (first pass) | `notebooks/01_eda.ipynb`; rerun with a full weekend on Mon 30 Nov |
-| Database (Postgres) | Not started | Next step |
 | Model | Not started | Needs at least one full week of data (from Wed 2 Dec) |
 | Deployment and monitoring | Not started | Week 4 |
 
@@ -34,17 +35,17 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 - [x] `/arrondissements` endpoint
 - [x] CORS configured on the API (frontend origins only, GET only)
 - [x] React + Leaflet map of live points
-- [ ] `/stations` endpoint (points grouped by address)
-- [ ] Map shows one circle per station ("3 / 5 available")
-- [ ] Map refreshes every minute
-- [ ] Code formatted with ruff
+- [x] `/stations` endpoint (points grouped by address)
+- [x] Map shows one circle per station ("3 / 5 available")
+- [x] Map refreshes every minute
+- [x] Code formatted with ruff
 
 ### Week 2 — Packaging, database, exploration
 - [x] CORS origins configurable through the `CORS_ORIGINS` environment variable
 - [x] Dockerfile for the API (uv, locked dependencies, cached layers)
 - [x] Dockerfile for the frontend (multi-stage: Node build, nginx serve)
 - [x] `compose.yaml` for the whole app
-- [ ] `docker compose up --build` verified end to end (http://localhost:8080)
+- [x] `docker compose up --build` verified end to end (http://localhost:8080)
 - [x] Project structure cleaned up (`docs/`, `scripts/`, `notebooks/`, `tests/`)
 - [x] Data branch checked out locally as a Git worktree (`~/projects/belib-data`)
 - [x] Notebook: load events, remove same-status events
@@ -53,13 +54,22 @@ Goal: learn web development and MLOps through one end-to-end data science projec
   - [x] Distribution of charging-session durations
   - [x] Occupancy over time
   - [x] Broken points: how many, for how long
-  - [ ] Occupancy by hour and day of week (heatmap)
-  - [ ] Occupancy by arrondissement (map)
+  - [x] Occupancy by hour and day of week (heatmap, first version)
+  - [x] Occupancy by arrondissement (bar chart)
   - [ ] Weekday vs weekend (Mon 30 Nov, with a full weekend)
-- [ ] Postgres database on Neon (free plan, no card)
-- [ ] Loading job: CSVs from the `data` branch → Postgres
-- [ ] API reads from Postgres
-- [ ] New endpoints: history of a point, occupancy by hour
+- [x] Postgres database on Neon (free plan, no card, Frankfurt region)
+- [x] Schema: `points`, `events`, `runs`, time index (`sql/schema.sql`)
+- [x] Idempotent loader with `COPY` and staging tables (`src/belib_forecast/load_to_db.py`)
+- [x] Full history loaded: 2,104 points, 45,198 events, 823 runs; second run adds nothing
+- [x] Incremental loading (`--days 2`)
+- [x] Hourly loading workflow (`.github/workflows/load.yml`) with a `DATABASE_URL` secret
+- [x] Hourly trigger from cron-job.org (minute 7), tested: 204
+- [x] Collector writes `points.csv` and `state/latest.csv` sorted by `id_pdc`
+- [x] Lint fixes: sorted imports, specific exceptions instead of `except Exception`
+- [x] API reads from Postgres: `/stations/activity` (arrivals per hour at a station)
+- [ ] `/stations/activity` verified on real data in `/docs`
+- [ ] `env_file: .env` added to the API service in `compose.yaml`
+- [ ] Station activity shown in the map popup (step 11)
 
 ### Week 3 — Modeling
 - [ ] Define the target (likely: at least one point free at the station in 30 minutes)
@@ -108,7 +118,7 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 | New events per run, morning (08:00–09:30 Paris) | 80–106 | 26 Nov |
 | New events per run, daytime | 50–90 | 26 Nov |
 | Workflow runs, first ~21 hours | 263, all successful | 26 Nov |
-| Number of stations | to fill in after `/stations` | — |
+| Number of stations | 399 (about 5 points per station) | 28 Nov |
 
 ### First exploratory analysis (Wed 25 Nov evening → Sat 28 Nov midday)
 
@@ -132,6 +142,25 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 | Points broken more than half the time | 66 |
 | Points broken the whole time | 50 |
 
+### Database (first load, 28 Nov)
+
+| Metric | Value |
+|---|---|
+| Points | 2,104 |
+| Events | 45,198 |
+| Collector runs | 823 |
+| Second load of the same files | 0 new events, 0 new runs |
+
+### Second exploratory pass (28 Nov)
+
+| Metric | Value |
+|---|---|
+| Busiest arrondissements | 17e (65%), 16e (64%), 15e (57%) |
+| Least busy arrondissements | 19e (38%), Paris centre (38%), 18e (41%) |
+| Paris average occupancy | 50% |
+| Weekday main peak | 11–13 h (up to about 68% on Friday) |
+| Saturday morning | about 30–35% (vs 41–45% on weekdays) |
+
 ### Reminders
 
 | Item | Date |
@@ -148,6 +177,8 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 - [ ] Map with stations
 - [x] Session duration histogram (`docs/img/session_durations.png`)
 - [x] Occupancy over time (`docs/img/occupancy_over_time.png`)
+- [x] Occupancy by day and hour (`docs/img/occupancy_heatmap.png`)
+- [x] Occupancy by arrondissement (`docs/img/occupancy_by_arrondissement.png`)
 - [ ] Model vs baselines results
 - [ ] Monitoring page
 
@@ -166,6 +197,21 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **Static vs dynamic data:** static data (address, coordinates) in one table, changing data (status over time) in another, joined by a key.
 - **Data-quality log:** a written record of anomalies found in the data and how they are handled.
 
+### Databases (Postgres)
+- **Connection string:** `postgresql://USER:PASSWORD@HOST/DATABASE?OPTIONS`; it contains the password, so it is a secret.
+- **Direct vs pooled connection:** direct for one long job (the loader); pooled (`-pooler` host) for many short connections (the API).
+- **Postgres types:** `TIMESTAMPTZ` (date and time with time zone, usable in SQL), `DOUBLE PRECISION` (coordinates).
+- **Index:** like a book index; lets Postgres find rows by a column (here the time) without reading the whole table.
+- **`COPY` and staging tables:** stream many rows at once into a temporary table, then move them into the real table with one `INSERT ... SELECT`.
+- **Upsert (`ON CONFLICT DO UPDATE`):** insert a row, or update it if it already exists.
+- **`ON CONFLICT DO NOTHING`:** skip rows already present; makes loading idempotent.
+- **Transaction:** everything is committed together at the end, or nothing at all if an error happens.
+- **Incremental loading:** load only recent data (`--days 2`) instead of the whole history every time.
+- **CTE (`WITH ... AS`):** a named intermediate result that makes a query readable step by step.
+- **`generate_series` + `LEFT JOIN`:** guarantees every hour (0–23) appears, even with no data.
+- **Parameterized queries (`%(name)s`):** values are sent separately from the SQL, preventing SQL injection.
+- **Free tier limits (Neon):** 1 GB storage and 100 compute-hours per month; the database sleeps after 5 minutes without queries, so hourly loading keeps compute low.
+
 ### Data analysis (pandas)
 - **`groupby(...).shift(1)` / `shift(-1)`:** previous or next value within each group; the pandas equivalent of `LAG` / `LEAD`.
 - **`groupby(...).cumcount()`:** numbers the rows of each group 0, 1, 2…; `== 0` marks the first row.
@@ -175,11 +221,15 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **Percentiles:** the value below which a given share of observations falls.
 - **Time zones:** data stored in UTC, analysed in local time (`Europe/Paris`) because behaviour follows local time.
 - **`clip`:** caps extreme values so one outlier doesn't stretch a chart.
+- **`pivot_table`:** reshapes data into a grid (days × hours) with an aggregate in each cell.
+- **`groupby(...).agg(name=(column, function))`:** several named summaries at once.
 
 ### Visualization
 - **seaborn:** a matplotlib-based library with cleaner default styles (`sns.set_theme`).
 - **Readable charts:** title on the left, units on the axes (hours, percentages), reference lines (median), annotations, shading for context (nights), `despine()`.
 - **Saving figures:** `fig.savefig(path, dpi=150)` for the README and blog.
+- **Heatmaps:** `sns.heatmap` with white gaps between cells; empty cells mean "no data".
+- **Bar charts for comparisons:** sorted bars, value labels, a reference line (average) drawn behind the bars (`zorder`).
 
 ### Notebooks and project hygiene
 - **Execution order:** a notebook must run from top to bottom; "Restart & Run All" is the test. A `NameError` means a cell defining the variable is missing or placed below.
@@ -198,6 +248,11 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **Fine-grained tokens and least privilege:** a token limited to one repository and one permission (Actions: write); each component gets only what it needs.
 - **Configuration through environment variables:** paths, URLs and allowed origins come from the environment (`BELIB_DB`, `CORS_ORIGINS`, `VITE_API_URL`), so the same code runs locally, on a server or in Docker.
 - **Shell variable vs environment variable:** `read -s X` creates a variable for the current shell only; `export X` passes it to launched programs.
+- **Secrets in CI:** GitHub repository secrets (`secrets.DATABASE_URL`) are encrypted and hidden in logs; stored without quotes.
+- **Secrets in production:** each platform stores secrets and passes them as environment variables; `.env` is only for the laptop.
+- **Rotating a leaked secret:** if a password is exposed (pasted in a chat, committed, shown in a screenshot), reset it immediately.
+- **Workflow permissions:** `contents: read` for a workflow that never pushes (least privilege).
+- **Two schedules, one token:** the same fine-grained token triggers both workflows (collect every 5 minutes, load every hour).
 
 ### Docker
 - **Image vs container:** an image is a frozen package (code, dependencies, system); a container is a running instance of it.
@@ -227,6 +282,7 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **Effect cleanup:** the function returned by `useEffect` runs when the component unmounts; used to `clearInterval`.
 - **Loading / error / success states:** a good interface always handles all three.
 - **Debugging a request:** API logs (did the request arrive?), browser Console (error message) and Network tab (URL, status).
+- **Response headers:** information about a response (`content-length`, `content-type`, `vary`), separate from the body.
 
 ### Python
 - **`collections.Counter`:** counts occurrences; a missing key returns 0.
@@ -234,6 +290,10 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **`sum(condition for x in items)`:** counts matches, since `True` equals 1.
 - **uv, `pyproject.toml`, `uv.lock`:** project metadata, dependencies and exact locked versions; `uv run` uses the right environment; `--dev` for development-only tools.
 - **PEP 8 and ruff:** Python style conventions and a tool that checks and formats code.
+- **Specific exceptions:** catch only the errors you expect (`requests.RequestException`, `ValueError`); `except Exception` hides real bugs.
+- **`raise ... from None`:** raise a clean error without showing the original one.
+- **`argparse`:** command-line arguments and options (`--days 2`).
+- **python-dotenv:** reads `.env` into environment variables; supports `${VAR}` substitution.
 
 ---
 
@@ -268,3 +328,12 @@ Short reference definitions. Rewrite them in your own words when you can.
   - 50 points broken the whole time; about 84% never broken.
 - Fixed notebook issues: analysis window starting at the first collector run, missing cells (`NameError`), figures saved outside the project (switched to absolute paths).
 - Saved two figures in `docs/img/`.
+- Station map confirmed: 399 stations, refreshes every minute; Docker verified end to end.
+- Lint: ruff fixes (sorted imports, `datetime.UTC`, specific exceptions).
+- Second analysis pass: heatmap by day and hour, occupancy by arrondissement (west/east contrast, quieter Saturday mornings).
+- Created the Postgres database on Neon; reset the database password after it was exposed.
+- Wrote the schema and an idempotent loader (`COPY` + staging + `ON CONFLICT`); loaded 45,198 events.
+- Automated loading: `load.yml` workflow, `DATABASE_URL` GitHub secret, hourly cron-job.org trigger (204).
+- Collector now writes sorted `points.csv` and `state/latest.csv`.
+- Added the first history endpoint: `/stations/activity`.
+- Removed an empty `env` file pushed by mistake.

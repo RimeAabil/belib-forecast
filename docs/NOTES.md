@@ -54,6 +54,7 @@ Disponible · Occupé (en charge) · Mise en service planifiée · En maintenanc
 | 28 Nov | Event times can be months before collection started (first event of stale points) | A time-based analysis starting at the first event shows months of meaningless data | Every time-based analysis starts at the first collector run (`runs.csv`) |
 | 28 Nov | Sessions of 0 minutes; a peak of sessions under 10 minutes | Not real charges: glitches or failed attempts | Sessions under 2 minutes treated as glitches; investigate further |
 | 28 Nov | Longest session about 42 hours | Car left for two days, or point stuck on "Occupé" | Investigate; consider capping or flagging |
+| 28 Nov | `points.csv` rewritten in a different order at almost every run (2,846 changed lines in one pull) | The `data` branch grows much faster than needed | Fixed: collector sorts `points.csv` and `state/latest.csv` by `id_pdc` |
 
 ---
 
@@ -83,9 +84,21 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 - About 2,017 located points: 1,690 never broken (about 84%), 66 broken more than half the time, 50 broken the whole time.
 - The 50 always-broken points match the 50 "En maintenance" points seen on the first day.
 
+### Occupancy by day and hour (heatmap, first version)
+- Weekdays follow a work schedule: low at 8 h, main peak at 11–13 h (up to about 68% on Friday), dip around 17 h, evening peak at 20–21 h.
+- Saturday morning is much quieter (about 30–35% between 6 h and 10 h), and occupancy rises later.
+- Friday night is busier than Thursday night (one observation).
+- Each row is a single day, and Wednesday and Saturday are incomplete: to confirm with more data.
+
+### Occupancy by arrondissement
+- Strong variation: from about 38% (19e, Paris centre) to 65% (17e); Paris average 50%.
+- West/east contrast: 15e, 16e, 17e busiest; 18e, 19e, 20e and Paris centre least busy.
+- Possible explanation (hypothesis only): more electric cars per charging point in the western, mostly residential arrondissements.
+- Arrondissements with few points have less reliable averages.
+
 ### Implications for the model
 - Forecasting "at least one point free at a station in 30 minutes" makes sense: with a median of 2 h 26, a charge rarely starts and ends within 30 minutes.
-- Promising features: current status, time already spent in that status, hour of day, day of week, recent reliability of the point.
+- Promising features: current status, time already spent in that status, hour of day, day of week, arrondissement or station historical occupancy, recent reliability of the point.
 - Exclude points without a location and points broken the whole time.
 
 ---
@@ -126,6 +139,21 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 | 28 Nov | Exclude censored sessions (running at start of collection or still running) | Their durations are unknown and would bias statistics downwards |
 | 28 Nov | Absolute paths in the notebook (built from `Path.home()`) | Figures saved in the right place wherever the notebook runs |
 | 28 Nov | Likely forecast target: at least one point free at the station in 30 minutes | Useful to drivers, less noisy than a single point, consistent with session durations |
+| 28 Nov | Catch only `requests.RequestException` and `ValueError` (not `Exception`) | Real bugs crash loudly instead of being logged as "source unavailable" |
+| 28 Nov | Postgres on Neon, Frankfurt region | Free plan without card; closest region to Paris |
+| 28 Nov | Same event schema and primary key in Postgres as in SQLite | Idempotent loading; consistent model |
+| 28 Nov | Loading with `COPY` into temporary staging tables, then `INSERT ... ON CONFLICT` | Fast bulk loading over the network, duplicates skipped |
+| 28 Nov | Points upserted (`ON CONFLICT DO UPDATE`); events and runs skipped if present | Planned chargers get their coordinates automatically when they appear |
+| 28 Nov | One transaction per load | The database is never left half-loaded |
+| 28 Nov | Direct URL for the loader, pooled URL for the API | Bulk job vs many short connections |
+| 28 Nov | Load every hour (minute 7), not every 5 minutes | Keeps Neon compute within the free plan; the collection stays every 5 minutes, so no data is lost |
+| 28 Nov | Incremental load of the last 2 event files (`--days 2`) | Hourly runs don't reread the whole history |
+| 28 Nov | Separate `load.yml` workflow with `contents: read` | Loading separated from collection; least privilege |
+| 28 Nov | `DATABASE_URL` stored as a GitHub secret (full URL, no quotes) | Secrets never in code; same code locally and in CI |
+| 28 Nov | Database password reset after being exposed | A shared secret must be rotated immediately |
+| 28 Nov | Skipped Neon's AI-agent setup prompt | Built for JavaScript apps; manual setup teaches more |
+| 28 Nov | Collector writes sorted `points.csv` and `state/latest.csv` | Git stores only real changes |
+| 28 Nov | First history endpoint: average arrivals per hour of the day at a station | A "popular times" view built from the event history |
 
 ---
 
@@ -142,21 +170,50 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 - [x] How many points stay broken for long periods? 50 the whole time, 66 more than half the time
 - [ ] Which forecast horizon is most useful: 15, 30 or 60 minutes?
 - [ ] Weekday vs weekend: how different are the patterns? (rerun on Mon 30 Nov)
+- [ ] Do the arrondissement differences hold over more days? Are they related to the number of points per arrondissement?
+- [ ] Is "arrivals per hour" the right history metric for the popup, or should it be occupancy per hour?
 - [ ] Does the Paris API have call limits? (matters if polling becomes more frequent)
 
 ---
 
 ## Infrastructure
 
-### Collection pipeline
+### Pipelines
 
 ```
-cron-job.org (every 5 min)
+Collection (every 5 minutes)
+cron-job.org
   → POST GitHub API workflow_dispatch (token)
     → .github/workflows/collect.yml
       → src/belib_forecast/collect_once.py
         → Paris open-data API
       → commit CSVs to the `data` branch
+
+Loading (every hour, minute 7)
+cron-job.org
+  → POST GitHub API workflow_dispatch (same token)
+    → .github/workflows/load.yml
+      → src/belib_forecast/load_to_db.py data-branch --days 2
+        → Postgres on Neon (DATABASE_URL secret)
+
+Serving (on request)
+React map → FastAPI
+  → live status: Paris open-data API (60 s cache)
+  → history: Postgres (pooled URL)
+```
+
+### Database tables (Postgres on Neon)
+
+| Table | Content | Key |
+|---|---|---|
+| `points` | Static info per charging point | `id_pdc` |
+| `events` | Every status change seen by the collector | `(id_pdc, last_updated, statut)`; index on `last_updated` |
+| `runs` | Log of every collector run | `run_at` |
+
+Schema: `sql/schema.sql`. Freshness check (Neon SQL Editor):
+
+```sql
+SELECT MAX(first_seen_at) AS latest_event, (SELECT MAX(run_at) FROM runs) AS latest_run FROM events;
 ```
 
 ### Files on the `data` branch
@@ -164,8 +221,8 @@ cron-job.org (every 5 min)
 | File | Content | Written |
 |---|---|---|
 | `events/YYYY-MM-DD.csv` | New events: `id_pdc, statut, last_updated, first_seen_at` | Appended each run |
-| `state/latest.csv` | Last known status of each point | Rewritten each run |
-| `points.csv` | Static info: address, arrondissement, coordinates | Rewritten each run |
+| `state/latest.csv` | Last known status of each point (sorted by `id_pdc`) | Rewritten each run |
+| `points.csv` | Static info: address, arrondissement, coordinates (sorted by `id_pdc`) | Rewritten each run |
 | `runs.csv` | Run log: time, points fetched, new events, error | Appended each run |
 
 Local copy: `~/projects/belib-data` (Git worktree). Update with `git -C ~/projects/belib-data pull`.
@@ -174,12 +231,15 @@ Local copy: `~/projects/belib-data` (Git worktree). Update with `git -C ~/projec
 
 ```
 belib-forecast/
-├── .github/workflows/collect.yml   data collection
+├── .github/workflows/
+│   ├── collect.yml                 data collection (every 5 minutes)
+│   └── load.yml                    loading into Postgres (every hour)
 ├── docs/                           NOTES.md, PROGRESS.md, img/
 ├── frontend/                       React app + Dockerfile
 ├── notebooks/                      01_eda.ipynb
 ├── scripts/                        explore.py
-├── src/belib_forecast/             api.py, collect_once.py
+├── sql/                            schema.sql
+├── src/belib_forecast/             api.py, collect_once.py, load_to_db.py
 ├── tests/
 ├── compose.yaml
 ├── Dockerfile
@@ -196,6 +256,7 @@ belib-forecast/
 | Development: frontend | `cd frontend && npm run dev` | http://localhost:5173 |
 | Docker: whole app | `docker compose up --build` | http://localhost:8080 (API on port 8000) |
 | Notebook | `uv run jupyter lab` | http://localhost:8888 |
+| Load data into Postgres (manual) | `uv run src/belib_forecast/load_to_db.py ~/projects/belib-data` | — |
 
 ### Configuration
 
@@ -203,16 +264,29 @@ belib-forecast/
 |---|---|---|---|
 | `CORS_ORIGINS` | API | Run time | `http://localhost:5173,http://127.0.0.1:5173`; `http://localhost:8080` in Docker |
 | `VITE_API_URL` | Frontend | Build time | `http://127.0.0.1:8000`; `http://localhost:8000` in Docker |
+| `DATABASE_URL` | Loader (and API as fallback) | Run time | Direct connection string; `.env` locally, GitHub secret in Actions |
+| `DATABASE_URL_POOLED` | API | Run time | Pooled connection string; `.env` locally |
+
+### Secrets
+
+| Secret | Stored in | Notes |
+|---|---|---|
+| GitHub token | cron-job.org headers (both jobs) | Fine-grained, `belib-forecast` only, Actions: read and write |
+| Database URL | `.env` (laptop), GitHub secret `DATABASE_URL` (Actions) | Full URL; no quotes in the GitHub secret |
+
+Rules: never commit, paste in a chat or show in a screenshot; rotate immediately if exposed; `.env` is listed in `.gitignore` and `.dockerignore`; check `git status` before every commit.
 
 ### Token
 
 - Fine-grained, repository `belib-forecast` only, permission Actions: read and write.
-- Expires 23 Feb 2027. Renew a few days before and update the header on cron-job.org.
-- Never commit it or show it in screenshots.
+- Used by both cron-job.org jobs (collection and loading).
+- Expires 23 Feb 2027. Renew a few days before and update the header in both jobs.
 
 ### Weekly check
 
 - `runs.csv` has recent rows, about every 5 minutes
 - the `error` column is empty
 - `n_new_events` is not stuck at 0
-- cron-job.org history shows 204 responses
+- cron-job.org history shows 204 responses for both jobs
+- the "Load data into Postgres" workflow ran about every hour, all green
+- the freshness query in Neon returns times within the last hour
