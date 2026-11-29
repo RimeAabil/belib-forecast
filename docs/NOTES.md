@@ -55,6 +55,8 @@ Disponible · Occupé (en charge) · Mise en service planifiée · En maintenanc
 | 28 Nov | Sessions of 0 minutes; a peak of sessions under 10 minutes | Not real charges: glitches or failed attempts | Sessions under 2 minutes treated as glitches; investigate further |
 | 28 Nov | Longest session about 42 hours | Car left for two days, or point stuck on "Occupé" | Investigate; consider capping or flagging |
 | 28 Nov | `points.csv` rewritten in a different order at almost every run (2,846 changed lines in one pull) | The `data` branch grows much faster than needed | Fixed: collector sorts `points.csv` and `state/latest.csv` by `id_pdc` |
+| 29 Nov | 2-hour gap on 25 Nov (17:21 → 19:25 UTC) while moving collection to GitHub Actions | Changes during the gap are partly lost; sessions crossing it look longer | Analyses start after the setup period |
+| 29 Nov | GitHub Actions infrastructure errors ("Internal server error", Correlation ID): collection stopped from about 03:01 to 03:31 UTC on 29 Nov (about 6 failed runs) | Same as above; low impact (night, low activity) | Not caused by our code; collection resumed on its own. Exclude gaps over 15 minutes when computing session durations and building training data |
 
 ---
 
@@ -180,6 +182,7 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 - [ ] Is "arrivals per hour" the right history metric for the popup, or should it be occupancy per hour?
   - 28 Nov: first test on 19 Rue Tronchet (8e): no arrivals 0–4 h, activity from 5 h, peaks at 9–10 h and 13 h, about 28 arrivals per day. Values are coarse (multiples of about 0.33) with only 3 days of data.
 - [ ] Should the popup separate weekdays and weekends once enough data is available?
+- [ ] How often do GitHub Actions infrastructure errors interrupt collection? (first occurrence: 29 Nov, 30 minutes)
 - [ ] Does the Paris API have call limits? (matters if polling becomes more frequent)
 
 ---
@@ -312,3 +315,16 @@ Example: `curl -s -G http://localhost:8000/stations/activity --data-urlencode "a
 - cron-job.org history shows 204 responses for both jobs
 - the "Load data into Postgres" workflow ran about every hour, all green
 - the freshness query in Neon returns times within the last hour
+- no unexpected gap between collector runs (normal gap: about 5 minutes):
+
+```sql
+SELECT run_at, run_at - LAG(run_at) OVER (ORDER BY run_at) AS gap_before
+FROM runs ORDER BY gap_before DESC NULLS LAST LIMIT 5;
+```
+
+Known gaps: 25 Nov 17:21 → 19:25 UTC (setup); 29 Nov 03:01 → 03:31 UTC (GitHub incident).
+
+### Planned monitoring
+
+- Alert when the latest collector run is more than 15 minutes old.
+- Alert when the latest load into Postgres is more than 2 hours old.
