@@ -7,7 +7,7 @@ wheels/
 *.egg-info
 *.db
 
-# data 
+# data
 data/
 
 # Virtual environments

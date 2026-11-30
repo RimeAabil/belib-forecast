@@ -1,5 +1,5 @@
-import requests
 import pandas as pd
+import requests
 
 URL = (
     "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/"

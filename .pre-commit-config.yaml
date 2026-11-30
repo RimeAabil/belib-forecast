@@ -1,0 +1,18 @@
+repos:
+  # General file hygiene
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: end-of-file-fixer        # every file ends with a newline
+      - id: trailing-whitespace      # no spaces at the end of lines
+      - id: check-yaml               # workflow and compose files are valid YAML
+      - id: check-added-large-files  # no big files committed by mistake
+      - id: detect-private-key       # no private keys committed by mistake
+
+  # Python lint and formatting
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format

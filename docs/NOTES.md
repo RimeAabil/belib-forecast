@@ -53,21 +53,26 @@ Disponible · Occupé (en charge) · Mise en service planifiée · En maintenanc
 | 28 Nov | **22% of events are same-status noise** (9,114 of 41,612) | Without cleaning, sessions would be split and durations distorted | Removed in the notebook before any analysis |
 | 28 Nov | Event times can be months before collection started (first event of stale points) | A time-based analysis starting at the first event shows months of meaningless data | Every time-based analysis starts at the first collector run (`runs.csv`) |
 | 28 Nov | Sessions of 0 minutes; a peak of sessions under 10 minutes | Not real charges: glitches or failed attempts | Sessions under 2 minutes treated as glitches; investigate further |
-| 28 Nov | Longest session about 42 hours | Car left for two days, or point stuck on "Occupé" | Investigate; consider capping or flagging |
+| 28 Nov | Longest session about 42 hours (66 hours on 30 Nov) | Car left for days, or point stuck on "Occupé" | Notebook lists the five longest sessions; investigate; flag sessions over 24 h |
 | 28 Nov | `points.csv` rewritten in a different order at almost every run (2,846 changed lines in one pull) | The `data` branch grows much faster than needed | Fixed: collector sorts `points.csv` and `state/latest.csv` by `id_pdc` |
 | 29 Nov | 2-hour gap on 25 Nov (17:21 → 19:25 UTC) while moving collection to GitHub Actions | Changes during the gap are partly lost; sessions crossing it look longer | Analyses start after the setup period |
 | 29 Nov | GitHub Actions infrastructure errors ("Internal server error", Correlation ID): collection stopped from about 03:01 to 03:31 UTC on 29 Nov (about 6 failed runs) | Same as above; low impact (night, low activity) | Not caused by our code; collection resumed on its own. Exclude gaps over 15 minutes when computing session durations and building training data |
 
 ---
 
-## Analysis findings (first pass, 25–28 Nov)
+## Analysis findings (rerun on 30 Nov)
 
-Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook: `notebooks/01_eda.ipynb`.
+Data window: Wed 25 Nov 18:30 → Mon 30 Nov 09:15 (about 4.6 days, one full weekend). First pass on 28 Nov with 2.5 days. Notebook: `notebooks/01_eda.ipynb`.
+
+### Noise and completeness
+- 14,894 of 66,919 events (22%) are same-status noise, the same share as in the first pass: the noise is structural.
+- Two collection gaps over 15 minutes: 25 Nov 18:21 → 20:25 (setup) and 29 Nov 04:01 → 04:31 (GitHub incident).
 
 ### Charging sessions
-- 13,772 complete sessions (sessions running at the start of collection or still running now are excluded).
-- Median 2 h 26; mean 3 h 55 (pulled up by long stays).
-- Three groups: under 10 minutes (glitches or failed attempts), 30 minutes to 3 hours (normal charges, peak around 1 hour), over 10 hours (about 11%, probably cars left overnight).
+- 23,151 complete sessions (13,772 in the first pass); sessions running at the start of collection or still running now are excluded.
+- Median 2 h 29 (2 h 31 without sessions under 2 min); mean 4 h 00; 10% under 26 min; 10% over 10 h 18. Stable between passes.
+- Three groups: under 10 minutes (the tallest histogram bar: glitches or failed attempts), 30 minutes to 3 hours (normal charges, peak around 1 hour), over 10 hours (2,489 sessions, 11%, probably cars left overnight or over the weekend).
+- Longest session about 66 hours (42 hours in the first pass).
 
 ### Occupancy (share of working points occupied, every 15 minutes)
 | Time (Paris) | Occupancy | Interpretation |
@@ -79,28 +84,51 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 | 20:00 – 21:00 | second peak, 56–60% | Residents come home |
 
 - The daily low is in the morning, not at night.
-- Saturday morning reached about 35%, lower than weekday mornings (one observation; to confirm).
-- Occupancy never dropped below about 35%.
+- Highest occupancy of the period: 63%, Friday 27 Nov 11:30.
+- Lowest: about 29%, Sunday 29 Nov around 9 h.
+- Saturday evening is busy (about 57%); Sunday evening is quiet (about 48%).
+- Monday morning starts low (about 38%), carrying over the quiet weekend nights.
 
 ### Reliability
-- About 2,017 located points: 1,690 never broken (about 84%), 66 broken more than half the time, 50 broken the whole time.
-- The 50 always-broken points match the 50 "En maintenance" points seen on the first day.
+- About 2,017 located points: 1,601 never broken (about 79%; 84% in the first pass), 64 broken more than half the time, 50 broken the whole time.
+- "Never broken" fell because the window is longer: short breakdowns are common, long ones rare.
+- The same 50 always-broken points as on the first day.
 
-### Occupancy by day and hour (heatmap, first version)
+### Occupancy by day and hour (heatmap)
 - Weekdays follow a work schedule: low at 8 h, main peak at 11–13 h (up to about 68% on Friday), dip around 17 h, evening peak at 20–21 h.
-- Saturday morning is much quieter (about 30–35% between 6 h and 10 h), and occupancy rises later.
-- Friday night is busier than Thursday night (one observation).
-- Each row is a single day, and Wednesday and Saturday are incomplete: to confirm with more data.
+- Saturday and Sunday mornings are much quieter, Sunday even more (about 30% at 8–9 h).
+- Saturday evening is busy; Sunday evening is not.
+- Friday night is busier than Thursday night; Monday morning looks like an extended weekend morning (about 40%).
+- Each row is still a single day; Wednesday (evening only) and Monday (morning only) are incomplete.
 
 ### Occupancy by arrondissement
-- Strong variation: from about 38% (19e, Paris centre) to 65% (17e); Paris average 50%.
-- West/east contrast: 15e, 16e, 17e busiest; 18e, 19e, 20e and Paris centre least busy.
+- Strong variation: from 36% (Paris centre, 162 points) to 62% (17e, 128 points; 16e, 232 points); Paris average 47% (50% in the first pass, before the weekend).
+- West/east contrast, stable between passes: 17e, 16e, 15e busiest; 13e, 12e, 18e, 20e, 19e and Paris centre least busy.
+- Not a small-sample effect: some of the busiest and least busy arrondissements have the most points.
 - Possible explanation (hypothesis only): more electric cars per charging point in the western, mostly residential arrondissements.
-- Arrondissements with few points have less reliable averages.
+
+### Weekday vs weekend (rerun on 30 Nov, one full weekend)
+
+| | Weekdays | Weekend |
+|---|---|---|
+| Night (0–7 h) | flat, about 45% | falling, from about 43% to 36% |
+| Daily low | 8 h, about 42% | 9 h, about 33% |
+| Morning rise | sharp, 42% → 58% between 8 h and 10 h | slow, starts after 9 h |
+| Midday peak | 12–13 h, about 62% | 14 h, about 54% |
+| 16–19 h | dip (about 47% at 18 h) | as busy or slightly busier |
+| Evening peak | 21 h, about 57% | 21 h, about 52% |
+
+- Weekdays follow a work schedule; the weekend is shifted about 2 hours later and is flatter.
+- Weekend minus weekdays: −21.9 points at 10 h, −19.0 at 11 h, −16.7 at 9 h, −15.1 at 12 h; the only positive hours are 16–18 h (+1.3 to +2.0).
+- In the late afternoon the weekend is slightly busier than weekdays (leisure and shopping trips, as a hypothesis).
+- Fewer cars charge overnight on weekend nights.
+- Based on one weekend (2 days) and about 3.5 weekdays; to confirm over several weeks, and to compare Saturday with Sunday.
 
 ### Implications for the model
 - Forecasting "at least one point free at a station in 30 minutes" makes sense: with a median of 2 h 26, a charge rarely starts and ends within 30 minutes.
-- Promising features: current status, time already spent in that status, hour of day, day of week, arrondissement or station historical occupancy, recent reliability of the point.
+- Promising features: current status, time already spent in that status, hour of day, day of week (or `is_weekend`), arrondissement or station historical occupancy, recent reliability of the point.
+- Day type changes the shape of the whole day, not only its level: the model needs `hour` and day type together (tree models such as LightGBM learn the combination). Saturday and Sunday behave differently and should stay separate.
+- Exclude windows around collection gaps over 15 minutes from training.
 - Exclude points without a location and points broken the whole time.
 
 ---
@@ -162,6 +190,14 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 | 28 Nov | Client-side cache per station (`Map`) and `AbortController` on close | History changes slowly; no repeated calls; no updates to closed popups |
 | 28 Nov | Bars scaled to the station's busiest hour, with the daily total as a caption | Every station's pattern is readable whatever its volume |
 | 28 Nov | Run either the development servers or Docker, not both | Both use port 8000 for the API |
+| 29 Nov | Unit tests with pytest; the Paris API and the database replaced by fake data (`monkeypatch`, `conftest.py`) | Fast, offline, reliable tests that also cover failure cases |
+| 29 Nov | Tests for failure behaviour: network errors logged, real bugs raised, cached data served when the source is down | These are the behaviours most likely to break silently |
+| 29 Nov | Loader tested only on its helper; database tests left for later | A full test needs a temporary Postgres (possible as a CI service) |
+| 29 Nov | CI with two parallel jobs: backend (ruff, pytest) and frontend (`npm run build`) | Every push to `main` checked on a clean machine |
+| 29 Nov | CI runs on `main` and pull requests only | The `data` branch receives a commit every 5 minutes |
+| 29 Nov | CI installs locked dependencies (`uv sync --frozen`, `npm ci`); `contents: read`; newer push cancels older run | Reproducible, least privilege, no wasted runs |
+| 30 Nov | pre-commit hooks: ruff check (`ruff-check`) and format, end-of-file fixer, trailing whitespace, YAML check, large files, private keys | Problems fixed before the commit; CI stays green |
+| 29 Nov | `docs/PROJECT_GUIDE.md` as the complete written explanation; `NOTES.md` stays the working log | Separate the reference document from day-to-day notes |
 
 ---
 
@@ -174,10 +210,12 @@ Data window: Wed 25 Nov evening → Sat 28 Nov midday (about 2.5 days). Notebook
 - [x] How are points grouped into stations? By `adresse_station` (same coordinates)
 - [ ] Do all points at an address belong to one station? (two stations at the same address?)
 - [ ] Are short sessions (under 15 minutes) fast charges or failed attempts? (needs charger power from the static dataset)
-- [ ] What explains sessions of 0 minutes and the 42-hour session?
+- [ ] What explains sessions of 0 minutes and the very long sessions (up to 66 h)?
 - [x] How many points stay broken for long periods? 50 the whole time, 66 more than half the time
 - [ ] Which forecast horizon is most useful: 15, 30 or 60 minutes?
-- [ ] Weekday vs weekend: how different are the patterns? (rerun on Mon 30 Nov)
+- [x] Weekday vs weekend: how different are the patterns? The weekend is shifted about 2 hours later and is flatter; largest gap at 10 h (see Analysis findings)
+- [ ] Do Saturday and Sunday differ from each other? First signal on 30 Nov: Sunday morning quieter (about 29% vs 35%), Saturday evening busier (about 57% vs 48%). Needs several weekends.
+- [ ] What are the five longest sessions (up to 66 h): cars left for days, or points stuck on "Occupé"? (notebook cell lists them)
 - [ ] Do the arrondissement differences hold over more days? Are they related to the number of points per arrondissement?
 - [ ] Is "arrivals per hour" the right history metric for the popup, or should it be occupancy per hour?
   - 28 Nov: first test on 19 Rue Tronchet (8e): no arrivals 0–4 h, activity from 5 h, peaks at 9–10 h and 13 h, about 28 arrivals per day. Values are coarse (multiples of about 0.33) with only 3 days of data.
@@ -244,14 +282,16 @@ Local copy: `~/projects/belib-data` (Git worktree). Update with `git -C ~/projec
 belib-forecast/
 ├── .github/workflows/
 │   ├── collect.yml                 data collection (every 5 minutes)
-│   └── load.yml                    loading into Postgres (every hour)
-├── docs/                           NOTES.md, PROGRESS.md, img/
+│   ├── load.yml                    loading into Postgres (every hour)
+│   └── ci.yml                      lint, tests, frontend build (every push to main)
+├── docs/                           NOTES.md, PROGRESS.md, PROJECT_GUIDE.md, img/
 ├── frontend/                       React app + Dockerfile
 ├── notebooks/                      01_eda.ipynb
 ├── scripts/                        explore.py
 ├── sql/                            schema.sql
 ├── src/belib_forecast/             api.py, collect_once.py, load_to_db.py
-├── tests/
+├── tests/                          conftest.py, test_api.py, test_collect_once.py, test_load_to_db.py
+├── .pre-commit-config.yaml         checks run on every commit
 ├── compose.yaml
 ├── Dockerfile
 ├── pyproject.toml
@@ -268,6 +308,8 @@ belib-forecast/
 | Docker: whole app | `docker compose up --build` (stop the development API first: same port 8000) | http://localhost:8080 (API on port 8000) |
 | Notebook | `uv run jupyter lab` | http://localhost:8888 |
 | Load data into Postgres (manual) | `uv run src/belib_forecast/load_to_db.py ~/projects/belib-data` | — |
+| Tests | `uv run pytest -v` | — |
+| All pre-commit checks | `uv run pre-commit run --all-files` | — |
 
 ### Configuration
 
@@ -277,6 +319,18 @@ belib-forecast/
 | `VITE_API_URL` | Frontend | Build time | `http://127.0.0.1:8000`; `http://localhost:8000` in Docker |
 | `DATABASE_URL` | Loader (and API as fallback) | Run time | Direct connection string; `.env` locally, GitHub secret in Actions |
 | `DATABASE_URL_POOLED` | API | Run time | Pooled connection string; `.env` locally |
+
+### Continuous integration and pre-commit
+
+| Check | Where | When |
+|---|---|---|
+| ruff check (lint) | pre-commit, CI | every commit, every push to `main` |
+| ruff format | pre-commit (fixes), CI (`--check`) | every commit, every push to `main` |
+| End-of-file, trailing whitespace, YAML, large files, private keys | pre-commit | every commit |
+| pytest (17 tests) | CI (and locally with `uv run pytest`) | every push to `main` |
+| TypeScript check + frontend build | CI | every push to `main` |
+
+If pre-commit reports "files were modified by this hook": `git add -A`, then commit again.
 
 ### Secrets
 
