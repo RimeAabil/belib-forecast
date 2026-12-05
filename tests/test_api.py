@@ -12,6 +12,7 @@ def client(monkeypatch, fake_records):
     """An API client whose data source returns the fake records."""
     monkeypatch.setattr(api, "fetch_records", lambda: fake_records)
     monkeypatch.setattr(api, "get_specs", dict)  # no database in tests
+    monkeypatch.setattr(api, "get_reliability", dict)
     monkeypatch.setitem(api._cache, "fetched_at", 0.0)  # empty cache for each test
     monkeypatch.setitem(api._cache, "points", [])
     return TestClient(api.app)
@@ -119,3 +120,32 @@ def test_power_filter_can_exclude_every_station(client_with_specs):
 def test_unknown_connector_is_rejected(client_with_specs):
     response = client_with_specs.get("/stations", params={"connector": "Tesla"})
     assert response.status_code == 422
+
+
+@pytest.mark.parametrize(
+    ("share", "label"),
+    [
+        (None, None),
+        (0.0, "reliable"),
+        (0.04, "reliable"),
+        (0.10, "sometimes"),
+        (0.5, "often"),
+    ],
+)
+def test_reliability_labels(share, label):
+    assert api.reliability_label(share) == label
+
+
+def test_stations_show_reliability(client, monkeypatch):
+    monkeypatch.setattr(
+        api, "get_reliability", lambda: {"1 Rue Test 75008 Paris": 0.25}
+    )
+    station = client.get("/stations").json()[0]
+    assert station["out_of_service_share"] == 0.25
+    assert station["reliability"] == "often"
+
+
+def test_profile_without_database_returns_503(client, monkeypatch):
+    monkeypatch.setattr(api, "DATABASE_URL", None)
+    response = client.get("/stations/profile", params={"adresse": "anything"})
+    assert response.status_code == 503

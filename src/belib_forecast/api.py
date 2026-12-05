@@ -32,8 +32,8 @@ app.add_middleware(
 CACHE_SECONDS = 60
 _cache = {"fetched_at": 0.0, "points": []}
 
-SPECS_CACHE_SECONDS = 3600  # static data changes rarely: refresh once an hour
-_specs_cache = {"fetched_at": 0.0, "specs": {}}
+DB_CACHE_SECONDS = 3600  # specs and station stats change slowly: refresh hourly
+_db_caches: dict[str, dict] = {}
 
 FAST_KW = 43  # 43 and 50 kW points: fast DC charging
 
@@ -82,6 +82,20 @@ class Station(BaseModel):
     connectors: list[str] = []
     fast_total: int = 0  # points of 43 kW or more
     fast_available: int = 0
+    out_of_service_share: float | None = None  # last 7 days; None: no history
+    reliability: Literal["reliable", "sometimes", "often"] | None = None
+
+
+class HourlyAvailability(BaseModel):
+    hour: int
+    p_free: float  # chance of at least one free charger (0 to 1)
+    n_obs: int  # number of 15-minute moments behind this value
+
+
+class StationProfile(BaseModel):
+    adresse: str
+    weekday: list[HourlyAvailability]
+    weekend: list[HourlyAvailability]
 
 
 class HourlyActivity(BaseModel):
@@ -148,33 +162,57 @@ def get_points() -> list[Point]:
     return _cache["points"]
 
 
-def get_specs() -> dict[str, Spec]:
-    """Power and connectors of each point, from Postgres, refreshed once an hour.
+def cached_rows(name: str, query: str) -> list[tuple] | None:
+    """Run a query on Postgres and keep the result in memory for an hour.
 
-    If the database is not configured or unavailable, the map still works:
-    stations are simply shown without power and connector information.
+    Returns None if the database is not configured. If the database is down,
+    returns the last result kept (or None), so the map keeps working.
     """
     if not DATABASE_URL:
-        return {}
-    if time.time() - _specs_cache["fetched_at"] > SPECS_CACHE_SECONDS:
+        return None
+    cache = _db_caches.setdefault(name, {"fetched_at": 0.0, "rows": None})
+    if time.time() - cache["fetched_at"] > DB_CACHE_SECONDS:
         try:
             with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
-                cur.execute(
-                    f"SELECT id_pdc, power_kw, {', '.join(CONNECTOR_NAMES)} "
-                    "FROM point_specs"
-                )
-                rows = cur.fetchall()
+                cur.execute(query)
+                cache["rows"] = cur.fetchall()
+                cache["fetched_at"] = time.time()
         except psycopg.Error:
-            return _specs_cache["specs"]  # keep the last known specs
-        specs = {}
-        for id_pdc, power_kw, *flags in rows:
-            names = [
-                n for n, f in zip(CONNECTOR_NAMES.values(), flags, strict=True) if f
-            ]
-            specs[id_pdc] = Spec(power_kw=power_kw, connectors=names)
-        _specs_cache["specs"] = specs
-        _specs_cache["fetched_at"] = time.time()
-    return _specs_cache["specs"]
+            pass  # keep the last known rows
+    return cache["rows"]
+
+
+def get_specs() -> dict[str, Spec]:
+    """Power and connectors of each point (from the point_specs table)."""
+    rows = cached_rows(
+        "specs",
+        f"SELECT id_pdc, power_kw, {', '.join(CONNECTOR_NAMES)} FROM point_specs",
+    )
+    specs = {}
+    for id_pdc, power_kw, *flags in rows or []:
+        names = [n for n, f in zip(CONNECTOR_NAMES.values(), flags, strict=True) if f]
+        specs[id_pdc] = Spec(power_kw=power_kw, connectors=names)
+    return specs
+
+
+def get_reliability() -> dict[str, float]:
+    """Share of charger-time out of service per station, over the last 7 days."""
+    rows = cached_rows(
+        "reliability",
+        "SELECT adresse_station, out_of_service_share FROM station_reliability",
+    )
+    return dict(rows or [])
+
+
+def reliability_label(share: float | None) -> str | None:
+    """Turn a share into a simple label for drivers."""
+    if share is None:
+        return None
+    if share < 0.05:
+        return "reliable"  # out of service less than 5% of the time
+    if share < 0.20:
+        return "sometimes"
+    return "often"
 
 
 def matches(spec: Spec | None, min_power: float | None, connector: str | None) -> bool:
@@ -238,6 +276,7 @@ def list_stations(min_power: float | None = None, connector: Connector | None = 
     the given `connector`. Stations with no matching point are left out.
     """
     specs = get_specs()
+    reliab = get_reliability()
     groups: dict[str, list[Point]] = defaultdict(list)
     for p in get_points():
         if p.adresse_station is None or p.lat is None or p.lon is None:
@@ -268,6 +307,8 @@ def list_stations(min_power: float | None = None, connector: Connector | None = 
                 connectors=sorted({c for s in known for c in s.connectors}),
                 fast_total=len(fast),
                 fast_available=sum(p.statut == "Disponible" for p in fast),
+                out_of_service_share=reliab.get(adresse),
+                reliability=reliability_label(reliab.get(adresse)),
             )
         )
     return sorted(stations, key=lambda s: s.adresse)
@@ -293,3 +334,29 @@ def station_activity(adresse: str):
     except psycopg.OperationalError:
         raise HTTPException(status_code=503, detail="Database unavailable") from None
     return [HourlyActivity(hour=h, avg_arrivals=v) for h, v in rows]
+
+
+@app.get("/stations/profile", response_model=StationProfile)
+def station_profile(adresse: str):
+    """Chance of a free charger by hour, on weekdays and at the weekend."""
+    if not DATABASE_URL:
+        raise HTTPException(status_code=503, detail="Database not configured")
+    try:
+        with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+            cur.execute(
+                "SELECT day_type, hour, p_free, n_obs FROM station_profiles "
+                "WHERE adresse_station = %(adresse)s ORDER BY day_type, hour",
+                {"adresse": adresse},
+            )
+            rows = cur.fetchall()
+    except psycopg.OperationalError:
+        raise HTTPException(status_code=503, detail="Database unavailable") from None
+    if not rows:
+        raise HTTPException(status_code=404, detail=f"No profile for {adresse}")
+
+    by_type: dict[str, list[HourlyAvailability]] = {"weekday": [], "weekend": []}
+    for day_type, hour, p_free, n_obs in rows:
+        by_type[day_type].append(
+            HourlyAvailability(hour=hour, p_free=round(p_free, 3), n_obs=n_obs)
+        )
+    return StationProfile(adresse=adresse, **by_type)

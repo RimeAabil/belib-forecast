@@ -44,3 +44,22 @@ CREATE TABLE IF NOT EXISTS point_specs (
     commissioned_at TIMESTAMPTZ,
     updated_on      DATE
 );
+
+-- Chance of finding at least one free charger, per station, day type and hour
+-- (computed from the history by station_stats.py, refreshed every hour)
+CREATE TABLE IF NOT EXISTS station_profiles (
+    adresse_station TEXT    NOT NULL,
+    day_type        TEXT    NOT NULL,  -- 'weekday' or 'weekend'
+    hour            INTEGER NOT NULL,  -- 0 to 23, Paris time
+    p_free          DOUBLE PRECISION,  -- share of moments with at least one free point
+    n_obs           INTEGER,           -- number of 15-minute moments observed
+    PRIMARY KEY (adresse_station, day_type, hour)
+);
+
+-- Share of charger-time out of service over the last days, per station
+CREATE TABLE IF NOT EXISTS station_reliability (
+    adresse_station      TEXT PRIMARY KEY,
+    out_of_service_share DOUBLE PRECISION,
+    window_days          DOUBLE PRECISION,
+    computed_at          TIMESTAMPTZ
+);

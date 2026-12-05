@@ -36,3 +36,8 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: uv run --no-dev src/belib_forecast/load_static.py
+
+      - name: Compute station reliability and best times
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: uv run --no-dev src/belib_forecast/station_stats.py data-branch

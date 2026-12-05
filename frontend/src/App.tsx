@@ -16,9 +16,17 @@ type Station = {
   connectors: string[];
   fast_total: number;
   fast_available: number;
+  out_of_service_share: number | null;
+  reliability: "reliable" | "sometimes" | "often" | null;
 };
 
-type HourlyActivity = { hour: number; avg_arrivals: number };
+type HourlyAvailability = { hour: number; p_free: number; n_obs: number };
+type DayType = "weekday" | "weekend";
+type StationProfile = {
+  adresse: string;
+  weekday: HourlyAvailability[];
+  weekend: HourlyAvailability[];
+};
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 const REFRESH_MS = 60_000; // 1 minute
@@ -33,30 +41,53 @@ function colorFor(s: Station) {
   return "#9ca3af"; // grey: nothing working
 }
 
-// History changes slowly: keep each station's result for the whole visit
-const activityCache = new Map<string, HourlyActivity[]>();
+// Profiles change slowly (recomputed hourly): keep each station's result for the visit
+const profileCache = new Map<string, StationProfile>();
 
-function ActivityChart({ adresse }: { adresse: string }) {
-  const [data, setData] = useState<HourlyActivity[] | null>(
-    activityCache.get(adresse) ?? null
+const RELIABILITY_TEXT = {
+  reliable: { label: "Reliable", color: "#15803d" },
+  sometimes: { label: "Sometimes out of service", color: "#b45309" },
+  often: { label: "Often out of service", color: RED },
+};
+
+function ReliabilityBadge({ s }: { s: Station }) {
+  if (s.reliability === null || s.out_of_service_share === null) return null;
+  const { label, color } = RELIABILITY_TEXT[s.reliability];
+  const pct = Math.round(s.out_of_service_share * 100);
+  return (
+    <div style={{ marginTop: 6, fontSize: 12 }}>
+      <strong style={{ color }}>{label}</strong>{" "}
+      <small style={{ color: "#6b7280" }}>
+        · out of service {pct}% of the time, last 7 days
+      </small>
+    </div>
+  );
+}
+
+function AvailabilityChart({ adresse }: { adresse: string }) {
+  const today = new Date().getDay(); // 0 = Sunday, 6 = Saturday
+  const todayType: DayType = today === 0 || today === 6 ? "weekend" : "weekday";
+
+  const [profile, setProfile] = useState<StationProfile | null>(
+    profileCache.get(adresse) ?? null
   );
   const [error, setError] = useState<string | null>(null);
+  const [dayType, setDayType] = useState<DayType>(todayType);
 
   useEffect(() => {
-    if (activityCache.has(adresse)) return; // already loaded once
+    if (profileCache.has(adresse)) return; // already loaded once
     const controller = new AbortController();
 
-    fetch(
-      `${API_URL}/stations/activity?adresse=${encodeURIComponent(adresse)}`,
-      { signal: controller.signal }
-    )
+    fetch(`${API_URL}/stations/profile?adresse=${encodeURIComponent(adresse)}`, {
+      signal: controller.signal,
+    })
       .then((res) => {
         if (!res.ok) throw new Error(`API error ${res.status}`);
         return res.json();
       })
-      .then((result: HourlyActivity[]) => {
-        activityCache.set(adresse, result);
-        setData(result);
+      .then((result: StationProfile) => {
+        profileCache.set(adresse, result);
+        setProfile(result);
       })
       .catch((e) => {
         if (e.name !== "AbortError") setError(e.message);
@@ -65,32 +96,66 @@ function ActivityChart({ adresse }: { adresse: string }) {
     return () => controller.abort(); // popup closed before the answer arrived
   }, [adresse]);
 
-  if (error) return <small style={{ color: RED }}>History unavailable ({error})</small>;
-  if (!data) return <small style={{ color: "#6b7280" }}>Loading history…</small>;
+  if (error) return <small style={{ color: RED }}>Best times unavailable ({error})</small>;
+  if (!profile) return <small style={{ color: "#6b7280" }}>Loading best times…</small>;
 
-  const max = Math.max(...data.map((d) => d.avg_arrivals), 0.01);
-  const perDay = data.reduce((n, d) => n + d.avg_arrivals, 0);
+  const hours = profile[dayType];
+  if (hours.length === 0) {
+    return <small style={{ color: "#6b7280" }}>Not enough data yet for this day type</small>;
+  }
+
+  const byHour = new Map(hours.map((h) => [h.hour, h.p_free]));
+  const best = [...hours].sort((a, b) => b.p_free - a.p_free)[0];
+  const worst = [...hours].sort((a, b) => a.p_free - b.p_free)[0];
   const nowHour = new Date().getHours();
   const HEIGHT = 48;
+
+  const tab = (type: DayType, label: string) => (
+    <button
+      onClick={() => setDayType(type)}
+      style={{
+        fontSize: 11,
+        padding: "2px 8px",
+        marginRight: 4,
+        border: `1px solid ${NAVY}`,
+        borderRadius: 4,
+        background: dayType === type ? NAVY : "white",
+        color: dayType === type ? "white" : NAVY,
+        cursor: "pointer",
+      }}
+    >
+      {label}
+    </button>
+  );
 
   return (
     <div style={{ marginTop: 10 }}>
       <div style={{ fontSize: 12, color: "#374151", marginBottom: 6 }}>
-        Typical arrivals per hour · about {Math.round(perDay)} per day
+        Chance of finding a free charger, by hour
       </div>
+      <div style={{ marginBottom: 6 }}>
+        {tab("weekday", "Weekdays")}
+        {tab("weekend", "Weekend")}
+      </div>
+
+      {/* Bars: full height = 100% chance */}
       <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: HEIGHT }}>
-        {data.map((d) => (
-          <div
-            key={d.hour}
-            title={`${d.hour} h: ${d.avg_arrivals} arrivals on average`}
-            style={{
-              flex: 1,
-              height: Math.max(2, (d.avg_arrivals / max) * HEIGHT),
-              background: d.hour === nowHour ? RED : NAVY,
-              borderRadius: 1,
-            }}
-          />
-        ))}
+        {Array.from({ length: 24 }, (_, hour) => {
+          const p = byHour.get(hour);
+          const isNow = hour === nowHour && dayType === todayType;
+          return (
+            <div
+              key={hour}
+              title={p === undefined ? `${hour} h: no data` : `${hour} h: ${Math.round(p * 100)}%`}
+              style={{
+                flex: 1,
+                height: p === undefined ? 1 : Math.max(2, p * HEIGHT),
+                background: p === undefined ? "#e5e7eb" : isNow ? RED : NAVY,
+                borderRadius: 1,
+              }}
+            />
+          );
+        })}
       </div>
       <div style={{ position: "relative", height: 14, fontSize: 10, color: "#6b7280" }}>
         {[0, 6, 12, 18].map((h) => (
@@ -99,8 +164,16 @@ function ActivityChart({ adresse }: { adresse: string }) {
           </span>
         ))}
       </div>
+
+      <div style={{ fontSize: 11, color: "#374151", marginTop: 4 }}>
+        Best time to come: <strong>{best.hour} h</strong> (
+        {Math.round(best.p_free * 100)}% chance of a free charger)
+        <br />
+        Busiest time: <strong>{worst.hour} h</strong> ({Math.round(worst.p_free * 100)}%
+        chance)
+      </div>
       <div style={{ fontSize: 10, color: "#6b7280", marginTop: 2 }}>
-        <span style={{ color: RED }}>■</span> now · averaged over the collected days
+        <span style={{ color: RED }}>■</span> current hour · based on past days
       </div>
     </div>
   );
@@ -235,7 +308,8 @@ export default function App() {
                 {s.occupied} charging · {s.out_of_service} out of service
               </small>
               <ChargerInfo s={s} fastOnly={fastOnly} />
-              <ActivityChart adresse={s.adresse} />
+              <ReliabilityBadge s={s} />
+              <AvailabilityChart adresse={s.adresse} />
             </Popup>
           </CircleMarker>
         ))}
