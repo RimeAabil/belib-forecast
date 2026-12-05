@@ -31,3 +31,8 @@ jobs:
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
         run: uv run --no-dev src/belib_forecast/load_to_db.py data-branch --days 2
+
+      - name: Load charger power and connectors (static dataset)
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: uv run --no-dev src/belib_forecast/load_static.py

@@ -1,6 +1,7 @@
 import os
 import time
 from collections import Counter, defaultdict
+from typing import Literal
 
 import psycopg
 import requests
@@ -31,6 +32,21 @@ app.add_middleware(
 CACHE_SECONDS = 60
 _cache = {"fetched_at": 0.0, "points": []}
 
+SPECS_CACHE_SECONDS = 3600  # static data changes rarely: refresh once an hour
+_specs_cache = {"fetched_at": 0.0, "specs": {}}
+
+FAST_KW = 43  # 43 and 50 kW points: fast DC charging
+
+# Connector column in Postgres -> name shown to drivers
+CONNECTOR_NAMES = {
+    "has_type2": "Type 2",
+    "has_ccs": "CCS",
+    "has_chademo": "CHAdeMO",
+    "has_type3": "Type 3",
+    "has_domestic": "Domestic",
+}
+Connector = Literal["Type 2", "CCS", "CHAdeMO", "Type 3", "Domestic"]
+
 
 class Point(BaseModel):
     id_pdc: str
@@ -48,6 +64,11 @@ class ArrondissementStats(BaseModel):
     total_points: int
 
 
+class Spec(BaseModel):
+    power_kw: float | None = None
+    connectors: list[str] = []
+
+
 class Station(BaseModel):
     adresse: str
     arrondissement: str | None = None
@@ -57,6 +78,10 @@ class Station(BaseModel):
     available: int
     occupied: int
     out_of_service: int
+    max_power_kw: float | None = None  # None: no static info for this station
+    connectors: list[str] = []
+    fast_total: int = 0  # points of 43 kW or more
+    fast_available: int = 0
 
 
 class HourlyActivity(BaseModel):
@@ -123,6 +148,46 @@ def get_points() -> list[Point]:
     return _cache["points"]
 
 
+def get_specs() -> dict[str, Spec]:
+    """Power and connectors of each point, from Postgres, refreshed once an hour.
+
+    If the database is not configured or unavailable, the map still works:
+    stations are simply shown without power and connector information.
+    """
+    if not DATABASE_URL:
+        return {}
+    if time.time() - _specs_cache["fetched_at"] > SPECS_CACHE_SECONDS:
+        try:
+            with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+                cur.execute(
+                    f"SELECT id_pdc, power_kw, {', '.join(CONNECTOR_NAMES)} "
+                    "FROM point_specs"
+                )
+                rows = cur.fetchall()
+        except psycopg.Error:
+            return _specs_cache["specs"]  # keep the last known specs
+        specs = {}
+        for id_pdc, power_kw, *flags in rows:
+            names = [
+                n for n, f in zip(CONNECTOR_NAMES.values(), flags, strict=True) if f
+            ]
+            specs[id_pdc] = Spec(power_kw=power_kw, connectors=names)
+        _specs_cache["specs"] = specs
+        _specs_cache["fetched_at"] = time.time()
+    return _specs_cache["specs"]
+
+
+def matches(spec: Spec | None, min_power: float | None, connector: str | None) -> bool:
+    """True if a point meets the driver's filters (no filter: every point)."""
+    if min_power is None and connector is None:
+        return True
+    if spec is None:
+        return False  # unknown specs: cannot promise the driver anything
+    if min_power is not None and (spec.power_kw or 0) < min_power:
+        return False
+    return connector is None or connector in spec.connectors
+
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
@@ -166,16 +231,29 @@ def list_arrondissements():
 
 
 @app.get("/stations", response_model=list[Station])
-def list_stations():
+def list_stations(min_power: float | None = None, connector: Connector | None = None):
+    """Stations with live availability, power and connectors.
+
+    Optional filters: only count points with at least `min_power` kW and/or
+    the given `connector`. Stations with no matching point are left out.
+    """
+    specs = get_specs()
     groups: dict[str, list[Point]] = defaultdict(list)
     for p in get_points():
-        if p.adresse_station and p.lat is not None and p.lon is not None:
+        if p.adresse_station is None or p.lat is None or p.lon is None:
+            continue
+        if matches(specs.get(p.id_pdc), min_power, connector):
             groups[p.adresse_station].append(p)
 
     stations = []
     for adresse, pts in groups.items():
         available = sum(p.statut == "Disponible" for p in pts)
         occupied = sum(p.statut == "Occupé (en charge)" for p in pts)
+        known = [specs[p.id_pdc] for p in pts if p.id_pdc in specs]
+        powers = [s.power_kw for s in known if s.power_kw is not None]
+        fast = [
+            p for p in pts if (specs.get(p.id_pdc, Spec()).power_kw or 0) >= FAST_KW
+        ]
         stations.append(
             Station(
                 adresse=adresse,
@@ -186,6 +264,10 @@ def list_stations():
                 available=available,
                 occupied=occupied,
                 out_of_service=len(pts) - available - occupied,
+                max_power_kw=max(powers) if powers else None,
+                connectors=sorted({c for s in known for c in s.connectors}),
+                fast_total=len(fast),
+                fast_available=sum(p.statut == "Disponible" for p in fast),
             )
         )
     return sorted(stations, key=lambda s: s.adresse)

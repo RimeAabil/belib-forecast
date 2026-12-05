@@ -11,6 +11,7 @@ from belib_forecast import api
 def client(monkeypatch, fake_records):
     """An API client whose data source returns the fake records."""
     monkeypatch.setattr(api, "fetch_records", lambda: fake_records)
+    monkeypatch.setattr(api, "get_specs", dict)  # no database in tests
     monkeypatch.setitem(api._cache, "fetched_at", 0.0)  # empty cache for each test
     monkeypatch.setitem(api._cache, "points", [])
     return TestClient(api.app)
@@ -78,3 +79,43 @@ def test_activity_without_database_returns_503(client, monkeypatch):
     monkeypatch.setattr(api, "DATABASE_URL", None)
     response = client.get("/stations/activity", params={"adresse": "anything"})
     assert response.status_code == 503
+
+
+@pytest.fixture
+def client_with_specs(client, monkeypatch):
+    """Same client, with power and connectors for the two located points."""
+    specs = {
+        "FR*V75*B*01*1": api.Spec(power_kw=50, connectors=["CCS", "CHAdeMO", "Type 2"]),
+        "FR*V75*B*01*2": api.Spec(power_kw=7, connectors=["Domestic", "Type 2"]),
+    }
+    monkeypatch.setattr(api, "get_specs", lambda: specs)
+    return client
+
+
+def test_stations_without_specs_have_no_power_info(client):
+    station = client.get("/stations").json()[0]
+    assert station["max_power_kw"] is None
+    assert station["connectors"] == []
+    assert station["fast_total"] == 0
+
+
+def test_stations_show_power_connectors_and_fast_points(client_with_specs):
+    station = client_with_specs.get("/stations").json()[0]
+    assert station["max_power_kw"] == 50
+    assert station["connectors"] == ["CCS", "CHAdeMO", "Domestic", "Type 2"]
+    assert (station["fast_total"], station["fast_available"]) == (1, 1)
+
+
+def test_connector_filter_counts_only_matching_points(client_with_specs):
+    stations = client_with_specs.get("/stations", params={"connector": "CCS"}).json()
+    assert len(stations) == 1
+    assert (stations[0]["total"], stations[0]["available"]) == (1, 1)
+
+
+def test_power_filter_can_exclude_every_station(client_with_specs):
+    assert client_with_specs.get("/stations", params={"min_power": 100}).json() == []
+
+
+def test_unknown_connector_is_rejected(client_with_specs):
+    response = client_with_specs.get("/stations", params={"connector": "Tesla"})
+    assert response.status_code == 422

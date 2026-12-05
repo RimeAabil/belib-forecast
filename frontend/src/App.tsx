@@ -12,19 +12,25 @@ type Station = {
   available: number;
   occupied: number;
   out_of_service: number;
+  max_power_kw: number | null;
+  connectors: string[];
+  fast_total: number;
+  fast_available: number;
 };
 
 type HourlyActivity = { hour: number; avg_arrivals: number };
 
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 const REFRESH_MS = 60_000; // 1 minute
+const FAST_KW = 43;
+const CONNECTORS = ["Type 2", "CCS", "CHAdeMO", "Type 3", "Domestic"];
 const NAVY = "#1e3a5f";
 const RED = "#c0392b";
 
 function colorFor(s: Station) {
-  if (s.available > 0) return "#16a34a";  // green: at least one free
-  if (s.occupied > 0) return "#dc2626";   // red: all working points busy
-  return "#9ca3af";                       // grey: nothing working
+  if (s.available > 0) return "#16a34a"; // green: at least one free
+  if (s.occupied > 0) return "#dc2626"; // red: all working points busy
+  return "#9ca3af"; // grey: nothing working
 }
 
 // History changes slowly: keep each station's result for the whole visit
@@ -72,8 +78,6 @@ function ActivityChart({ adresse }: { adresse: string }) {
       <div style={{ fontSize: 12, color: "#374151", marginBottom: 6 }}>
         Typical arrivals per hour · about {Math.round(perDay)} per day
       </div>
-
-      {/* Bars */}
       <div style={{ display: "flex", alignItems: "flex-end", gap: 2, height: HEIGHT }}>
         {data.map((d) => (
           <div
@@ -88,8 +92,6 @@ function ActivityChart({ adresse }: { adresse: string }) {
           />
         ))}
       </div>
-
-      {/* Hour labels, placed under the matching bars */}
       <div style={{ position: "relative", height: 14, fontSize: 10, color: "#6b7280" }}>
         {[0, 6, 12, 18].map((h) => (
           <span key={h} style={{ position: "absolute", left: `${(h / 24) * 100}%` }}>
@@ -97,10 +99,31 @@ function ActivityChart({ adresse }: { adresse: string }) {
           </span>
         ))}
       </div>
-
       <div style={{ fontSize: 10, color: "#6b7280", marginTop: 2 }}>
         <span style={{ color: RED }}>■</span> now · averaged over the collected days
       </div>
+    </div>
+  );
+}
+
+function ChargerInfo({ s, fastOnly }: { s: Station; fastOnly: boolean }) {
+  if (s.max_power_kw === null) {
+    return <small style={{ color: "#6b7280" }}>Charger details unavailable</small>;
+  }
+  return (
+    <div style={{ marginTop: 6, fontSize: 12, color: "#374151" }}>
+      Up to <strong>{s.max_power_kw} kW</strong>
+      {s.fast_total > 0 && !fastOnly && (
+        <>
+          {" · "}
+          <strong>
+            {s.fast_available} / {s.fast_total}
+          </strong>{" "}
+          fast charger{s.fast_total > 1 ? "s" : ""} free
+        </>
+      )}
+      <br />
+      <small style={{ color: "#6b7280" }}>Connectors: {s.connectors.join(", ")}</small>
     </div>
   );
 }
@@ -110,10 +133,18 @@ export default function App() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [connector, setConnector] = useState(""); // "" = any connector
+  const [fastOnly, setFastOnly] = useState(false);
 
   useEffect(() => {
+    const params = new URLSearchParams();
+    if (connector) params.set("connector", connector);
+    if (fastOnly) params.set("min_power", String(FAST_KW));
+    const query = params.toString();
+    const url = `${API_URL}/stations${query ? `?${query}` : ""}`;
+
     const load = () => {
-      fetch(`${API_URL}/stations`)
+      fetch(url)
         .then((res) => {
           if (!res.ok) throw new Error(`API error ${res.status}`);
           return res.json();
@@ -129,26 +160,58 @@ export default function App() {
 
     load();
     const id = setInterval(load, REFRESH_MS);
-    return () => clearInterval(id);
-  }, []);
+    return () => clearInterval(id); // filters changed or page closed
+  }, [connector, fastOnly]);
 
   const available = stations.reduce((n, s) => n + s.available, 0);
   const total = stations.reduce((n, s) => n + s.total, 0);
+  const pointsLabel = fastOnly ? "fast points" : "points";
 
   return (
     <div style={{ height: "100vh", display: "flex", flexDirection: "column" }}>
-      <header style={{ padding: "12px 16px" }}>
-        <strong>Belib' Forecast</strong>{" — "}
-        {loading
-          ? "Loading…"
-          : error
-          ? `Error: ${error}`
-          : `${available} / ${total} points available in ${stations.length} stations`}
-        {updatedAt && (
-          <small style={{ marginLeft: 12, color: "#6b7280" }}>
-            updated {updatedAt.toLocaleTimeString("fr-FR")}
-          </small>
-        )}
+      <header
+        style={{
+          padding: "10px 16px",
+          display: "flex",
+          flexWrap: "wrap",
+          gap: 16,
+          alignItems: "center",
+        }}
+      >
+        <div>
+          <strong>Belib' Forecast</strong>{" — "}
+          {loading
+            ? "Loading…"
+            : error
+              ? `Error: ${error}`
+              : `${available} / ${total} ${pointsLabel} available in ${stations.length} stations`}
+          {updatedAt && (
+            <small style={{ marginLeft: 12, color: "#6b7280" }}>
+              updated {updatedAt.toLocaleTimeString("fr-FR")}
+            </small>
+          )}
+        </div>
+
+        <label style={{ fontSize: 14 }}>
+          Connector{" "}
+          <select value={connector} onChange={(e) => setConnector(e.target.value)}>
+            <option value="">Any</option>
+            {CONNECTORS.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label style={{ fontSize: 14 }}>
+          <input
+            type="checkbox"
+            checked={fastOnly}
+            onChange={(e) => setFastOnly(e.target.checked)}
+          />{" "}
+          Fast chargers only ({FAST_KW} kW+)
+        </label>
       </header>
 
       <MapContainer center={[48.8566, 2.3522]} zoom={12} style={{ flex: 1 }}>
@@ -163,14 +226,15 @@ export default function App() {
             radius={4 + 2 * Math.sqrt(s.total)}
             pathOptions={{ color: colorFor(s), fillOpacity: 0.8 }}
           >
-            <Popup minWidth={240}>
+            <Popup minWidth={260}>
               <strong>{s.adresse}</strong>
               <br />
-              {s.available} / {s.total} available
+              {s.available} / {s.total} {pointsLabel} available
               <br />
               <small>
                 {s.occupied} charging · {s.out_of_service} out of service
               </small>
+              <ChargerInfo s={s} fastOnly={fastOnly} />
               <ActivityChart adresse={s.adresse} />
             </Popup>
           </CircleMarker>

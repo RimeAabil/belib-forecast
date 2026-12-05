@@ -15,3 +15,4 @@ data/
 documentation/
 
 .env
+.ipynb_checkpoints/
