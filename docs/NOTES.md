@@ -1,6 +1,6 @@
 # Belib' Forecast — Notes
 
-Data source, data-quality issues, analysis findings, design decisions, open questions and infrastructure.
+Data sources, data-quality issues, analysis findings, design decisions, technical choices explained, open questions and infrastructure. Last update: 8 Dec 2026.
 These notes feed the README, the cleaning step and future blog posts.
 
 ---
@@ -25,6 +25,15 @@ These notes feed the README, the cleaning step and future blog posts.
 | `coordonneesxy` | `{lat, lon}` | Nested; flattened by the collector |
 | `code_insee_commune` | `75056` (Paris) | |
 | `url_description_pdc` | Link to the static dataset | Charger power, connector type |
+
+### Static dataset (added 4–5 Dec)
+
+- **Dataset:** Paris open data, `belib-points-de-recharge-pour-vehicules-electriques-donnees-statiques`
+- **Endpoint used:** the same `/exports/json` pattern as the live dataset (URLs kept in `config.py`)
+- **One row = one charging point**, joined to the live data on `id_pdc_local` = `id_pdc`
+- **Fields used:** power (`puissance_nominale`, kW), connectors (`prise_type_2`, `prise_type_combo_ccs`, `prise_type_chademo`, `prise_type_3`, `prise_type_ef`), accessibility, two-wheelers, official station identifier, commissioning date
+- **Connector fields are text:** "True", "FALSE" or empty; converted to true, false or NULL
+- **Stored in:** `point_specs` (Postgres), refreshed every hour
 
 ### Statuses seen
 
@@ -56,6 +65,9 @@ Disponible · Occupé (en charge) · Mise en service planifiée · En maintenanc
 | 28 Nov | Longest session about 42 hours (66 hours on 30 Nov) | Car left for days, or point stuck on "Occupé" | Notebook lists the five longest sessions; investigate; flag sessions over 24 h |
 | 28 Nov | `points.csv` rewritten in a different order at almost every run (2,846 changed lines in one pull) | The `data` branch grows much faster than needed | Fixed: collector sorts `points.csv` and `state/latest.csv` by `id_pdc` |
 | 29 Nov | 2-hour gap on 25 Nov (17:21 → 19:25 UTC) while moving collection to GitHub Actions | Changes during the gap are partly lost; sessions crossing it look longer | Analyses start after the setup period |
+| 4 Dec | 60 located points (identifiers starting with `E900`) have no row in the static dataset | No power or connectors for them | Shown without charger details; excluded from filters that need them |
+| 4 Dec | CCS connector present on every 22 kW point, and missing on half of the 50 kW points | A connector does not tell the speed | "Fast" defined by power (43 kW or more); connectors used for compatibility only |
+| 4 Dec | Official station identifier (static dataset) vs address grouping | Possible mismatch between the two definitions of a station | Checked: 0 conflicts (393 official stations, 399 addresses); address grouping kept |
 | 29 Nov | GitHub Actions infrastructure errors ("Internal server error", Correlation ID): collection stopped from about 03:01 to 03:31 UTC on 29 Nov (about 6 failed runs) | Same as above; low impact (night, low activity) | Not caused by our code; collection resumed on its own. Exclude gaps over 15 minutes when computing session durations and building training data |
 
 ---
@@ -131,6 +143,15 @@ Data window: Wed 25 Nov 18:30 → Mon 30 Nov 09:15 (about 4.6 days, one full wee
 - Exclude windows around collection gaps over 15 minutes from training.
 - Exclude points without a location and points broken the whole time.
 
+### Training data and first model (4–8 Dec)
+- The 30-minute target is very imbalanced: a point is free 90.5% of the time, and "same as now" is right 94% of the time. The uncertainty is concentrated in full stations (33.5% free up within 30 minutes) and in stations about to fill up (3.3%).
+- Accuracy cannot separate predictors (0.938 to 0.942); Brier score, log loss and AUC on full or free stations can.
+- First LightGBM run (8 Dec): Brier 0.0438, against 0.0448 for the historical rate and 0.0619 for "same as now". The gain over "same as now" grows with the horizon (22%, 28%, 35% at 15, 30, 60 minutes).
+- `n_free` carries two thirds of the model's gain; then `share_free` and `minute_of_day`.
+- `is_weekend` is unused so far: the training period contains a single weekend.
+- The model does not know which station it is looking at (only the arrondissement); each station's habits are the next feature to try, computed from the training period only.
+- Full results: `PROGRESS.md`, section "Arrival model, first run".
+
 ---
 
 ## Design decisions
@@ -198,6 +219,265 @@ Data window: Wed 25 Nov 18:30 → Mon 30 Nov 09:15 (about 4.6 days, one full wee
 | 29 Nov | CI installs locked dependencies (`uv sync --frozen`, `npm ci`); `contents: read`; newer push cancels older run | Reproducible, least privilege, no wasted runs |
 | 30 Nov | pre-commit hooks: ruff check (`ruff-check`) and format, end-of-file fixer, trailing whitespace, YAML check, large files, private keys | Problems fixed before the commit; CI stays green |
 | 29 Nov | `docs/PROJECT_GUIDE.md` as the complete written explanation; `NOTES.md` stays the working log | Separate the reference document from day-to-day notes |
+| 1 Dec | Features built from `first_seen_at` (when the collector saw the change); target built from `last_updated` (when it really happened) | Features use only what was known at the time; the target uses the truth |
+| 1 Dec | One row = one station every 15 minutes; rows overlapping collection gaps and stations with no working point removed | Matches what a driver sees; no training on missing data |
+| 1 Dec | Time split, never a random split; training rows kept only if time + horizon is before the cutoff | Neighbouring rows are almost identical; the target must not reach into the test period |
+| 1 Dec | `hour` dropped in favour of `minute_of_day` | Same information (correlation 1.00), more precise |
+| 4–5 Dec | Project redefined around drivers' needs (v2, `docs/PROJECT_V2.md`) | The 30-minute forecast alone adds little over the live status |
+| 4–5 Dec | "Fast" = power of 43 kW or more | Connectors do not indicate speed |
+| 4–5 Dec | Filters (connector, minimum power) applied by the API; stations without a matching point excluded | Correct counts per filter; less data sent |
+| 4–5 Dec | Static data loaded hourly with an upsert | New chargers picked up automatically; about 2,000 rows, cheap |
+| 4–5 Dec | Reliability = share of point-time not "Disponible" or "Occupé" over the last 7 days; labels "Reliable" (under 5%), "Sometimes out of service" (under 20%), "Often out of service" | Recent behaviour matters most to a driver |
+| 4–5 Dec | Popup chart shows the chance of a free charger by hour, weekdays and weekend separately, instead of arrivals per hour | Answers the driver's question directly; the two day types have different shapes |
+| 4–5 Dec | Station statistics computed by an hourly batch job and stored in small tables; the API only reads them (1-hour cache) | Heavy work done once per hour, not per request |
+| 4–5 Dec | One arrival model for 15, 30 and 60 minutes, with `horizon_min` as a feature | Related questions share patterns; one model to maintain |
+| 4–5 Dec | Two baselines: "same as now" and the historical rate by free points (0, 1, 2, 3+), hour and horizon | A model is only useful if it beats simple rules |
+| 4–5 Dec | Models judged on Brier score, log loss and AUC on full and free stations, per horizon | Imbalanced target; accuracy hides the differences |
+| 4–5 Dec | Early stopping on the last 15% of the training period (by time) | Picks the number of trees without touching the test period |
+| 4–5 Dec | Experiments tracked in MLflow (local SQLite store); `models/` and `mlflow.db` not committed | Runs comparable over time; generated files can be recreated |
+| 8 Dec | Package organised by pipeline stage (`ingest/`, `stats/`, `ml/`, `api/`), shared `config.py` and `db.py` | Easier to read as the project grows; settings written once |
+| 8 Dec | Scripts run as commands from `pyproject.toml` (`belib-train`...) | Workflows and Docker no longer depend on file paths |
+| 8 Dec | `--no-dev` in every scheduled workflow | Only runtime dependencies installed; faster runs |
+| 8 Dec | Reorganisation committed alone, with no new features | Any breakage is clearly caused by the move |
+
+---
+
+## Technical choices explained
+
+The design-decisions table above records each decision in one line. This section explains the main technical choices in more depth. For each one: what was chosen, the usual alternatives, why this option fits this project, what it costs, and when it would be worth revisiting.
+
+### Collection and storage
+
+#### Python with requests for the collector
+- **Choice:** a short Python script using `requests` to download the whole dataset as JSON.
+- **Alternatives:** the portal's paginated `records` endpoint; an asynchronous client (`httpx`, `aiohttp`); another language.
+- **Why:** one HTTP call returns all 2,104 points with no pagination and no key, so a simple synchronous call is enough. Python is also the language of the analysis and the model, so the whole project stays in one language on the backend side.
+- **Trade-offs:** the full export is downloaded every 5 minutes even when little changed (a few hundred KB per call, negligible here).
+- **Revisit when:** the national IRVE dataset (much larger) is added, or the portal introduces call limits.
+
+#### Event sourcing (store changes, not snapshots)
+- **Choice:** store a row only when a point's status or `last_updated` changes; rebuild any past state by replaying events.
+- **Alternatives:** store the full table at every call (snapshots); store only the current state.
+- **Why:** about 14,000 rows a day instead of about 600,000; full history kept; session durations and the state at any moment can be computed exactly.
+- **Trade-offs:** reading the state at a given time needs a computation (`merge_asof` in pandas, `LAG` in SQL) instead of a simple lookup; the collector must remember the previous state (`state/latest.csv`).
+- **Revisit when:** never for this data; it is the natural model for a status feed.
+
+#### 5-minute polling
+- **Choice:** one collection every 5 minutes.
+- **Alternatives:** every minute (more detail), every 15 minutes (less load).
+- **Why:** charging sessions last 2 h 30 at the median, so 5 minutes captures almost every real change; it keeps the `data` branch and GitHub Actions usage reasonable.
+- **Trade-offs:** very short states (under 5 minutes) can be missed; `first_seen_at` lags the true time by 1–5 minutes.
+- **Revisit when:** short sessions become a focus (fast chargers), or the forecast horizon becomes shorter than 15 minutes.
+
+#### GitHub Actions as the worker, cron-job.org as the clock
+- **Choice:** the collector runs on GitHub Actions; cron-job.org calls the GitHub API every 5 minutes to start it (`workflow_dispatch`).
+- **Alternatives:** a laptop running a loop; a small rented server with `cron`; GitHub's own `schedule` trigger; a serverless function; Airflow.
+- **Why:** free for a public repository, no server to maintain, no bank card, logs and history in the Actions tab. GitHub's own scheduler never triggered a run, so an external clock was needed. Separating the clock from the worker is the same pattern as production schedulers.
+- **Trade-offs:** two external services to trust; a token to protect and renew (expires 23 Feb 2027); GitHub infrastructure incidents can cause gaps (30 minutes on 29 Nov); each run installs uv and dependencies (a few seconds).
+- **Revisit when:** the project moves to a paid server, or collection must be more frequent than GitHub tolerates.
+
+#### Git scraping on an orphan `data` branch
+- **Choice:** the collector commits CSV files to a separate branch with no shared history with `main`.
+- **Alternatives:** write directly to a database; store files in cloud storage (S3 and similar); commit data to `main`.
+- **Why:** free, versioned (every change is a commit), inspectable with plain Git, and independent of the database: if the database is down or wiped, the full history is still on the branch. Keeping it off `main` keeps the code history clean and avoids triggering CI every 5 minutes.
+- **Trade-offs:** the branch grows with every run (kept small by storing events only and sorting files so Git stores only real changes); not designed for heavy querying, hence the database.
+- **Revisit when:** the branch becomes too large to clone comfortably; then archive old event files or move raw data to object storage.
+
+#### CSV files, one events file per day
+- **Choice:** plain CSV; `events/YYYY-MM-DD.csv`; `state/latest.csv`, `points.csv` and `runs.csv` sorted by key.
+- **Alternatives:** Parquet; JSON lines; one big file.
+- **Why:** readable by anyone and any tool, small diffs in Git, easy incremental loading (`--days 2` reads the two latest files).
+- **Trade-offs:** no types (everything is text; booleans and empty values need converting), larger than Parquet.
+- **Revisit when:** the history becomes large enough that reading all CSVs is slow for training (Parquet would then help).
+
+### Database
+
+#### Postgres rather than SQLite or files only
+- **Choice:** a Postgres database for the history used by the API and the statistics.
+- **Alternatives:** SQLite (used in the first prototype); querying the CSV files directly; DuckDB.
+- **Why:** the API must answer quickly from any machine, including in Docker or on a server; SQLite is a local file and cannot be shared by the GitHub Actions jobs and the API. Postgres brings real types (`TIMESTAMPTZ`), indexes, window functions, upserts and fast `COPY`, and it is the most common database in production.
+- **Trade-offs:** a hosted service to depend on; network latency; a secret (connection string) to manage.
+- **Revisit when:** analytical queries over months of history become slow; then partition the events table or add a columnar engine for analysis.
+
+#### Neon, Frankfurt region, loaded hourly
+- **Choice:** Neon's free plan (1 GB storage, 100 compute-hours per month, sleeps after 5 minutes idle), closest region to Paris, loaded once an hour.
+- **Alternatives:** other hosted Postgres services; a self-hosted Postgres; loading every 5 minutes.
+- **Why:** free without a card, standard Postgres, direct and pooled connections. Loading hourly lets the database sleep most of the time and stay within the compute limit; collection is still every 5 minutes, so no data is lost.
+- **Trade-offs:** the database lags up to an hour behind; the first query after sleeping is slower (cold start); free-plan limits.
+- **Revisit when:** the API needs history fresher than one hour, or the storage approaches 1 GB.
+
+#### COPY into a staging table, then INSERT ... ON CONFLICT
+- **Choice:** stream rows with `COPY` into a temporary table, then one `INSERT ... SELECT ... ON CONFLICT` into the real table (`db.stage_and_insert`).
+- **Alternatives:** one `INSERT` per row; `executemany`; pandas `to_sql`.
+- **Why:** `COPY` is Postgres's fastest bulk path (tens of thousands of rows in one round trip); `ON CONFLICT` makes loading idempotent (re-running adds nothing) and allows upserts for slowly changing tables (`points`, `point_specs`, station statistics).
+- **Trade-offs:** slightly more code than a simple insert; the staging table must match the real table (`LIKE ... INCLUDING DEFAULTS` handles it).
+- **Revisit when:** never for batch loads of this size.
+
+#### Direct connection for jobs, pooled connection for the API
+- **Choice:** `DATABASE_URL` (direct) for loaders and the statistics job; `DATABASE_URL_POOLED` for the API.
+- **Why:** batch jobs open one long connection; an API opens many short ones, which a pooler shares efficiently. `db.database_url(pooled=True)` picks the right one and falls back to the direct URL.
+- **Revisit when:** the API holds a connection pool itself (for example with `psycopg_pool`) on a long-running server.
+
+### Backend
+
+#### FastAPI with Pydantic models
+- **Choice:** FastAPI; response models in `api/schemas.py`.
+- **Alternatives:** Flask; Django REST Framework.
+- **Why:** typed endpoints, automatic validation of inputs (an unknown connector returns `422` without extra code) and outputs, automatic interactive documentation at `/docs`, a test client, and very little boilerplate. The response models are the contract with the frontend.
+- **Trade-offs:** fewer built-in features than Django (no admin, no ORM), which this project does not need.
+- **Revisit when:** user accounts or an admin interface are needed.
+
+#### psycopg 3 and plain SQL, no ORM
+- **Choice:** psycopg 3 with hand-written, parameterised SQL.
+- **Alternatives:** SQLAlchemy; an ORM such as SQLModel.
+- **Why:** the queries are few and analytical (window functions, `generate_series`, `COPY`), which are clearer in SQL; psycopg 3 supports `COPY` directly; parameters (`%(adresse)s`) prevent SQL injection.
+- **Trade-offs:** no automatic migrations; schema changes are applied by `sql/schema.sql` (`CREATE TABLE IF NOT EXISTS`), which cannot alter existing tables.
+- **Revisit when:** the schema starts changing often; then add a migration tool (Alembic).
+
+#### In-memory caches and graceful degradation
+- **Choice:** live data cached 60 seconds; database tables cached 1 hour; the last good data served if a source fails.
+- **Alternatives:** no cache; Redis.
+- **Why:** protects the Paris API and the database from traffic; the map stays useful during outages. A dictionary in memory is enough for one API process.
+- **Trade-offs:** each API process has its own cache; data can be up to one minute (live) or one hour (statistics) old.
+- **Revisit when:** the API runs several processes or servers; then a shared cache (Redis) makes sense.
+
+#### Filters applied in the API
+- **Choice:** `/stations?min_power=&connector=` filters on the server.
+- **Alternative:** send everything and filter in the browser.
+- **Why:** counts are computed on matching points only, stations without a matching point disappear, less data travels, and the rule lives in one tested place.
+- **Trade-offs:** a new request each time a filter changes (small and cached on the server).
+
+#### Precomputed statistics tables (batch job)
+- **Choice:** `stats/station_stats.py` computes profiles and reliability hourly into `station_profiles` and `station_reliability`; the API only reads them.
+- **Alternatives:** compute in SQL on each request; compute in the API process.
+- **Why:** rebuilding 15-minute states over the whole history takes seconds; doing it once an hour instead of per click keeps the API fast and the database asleep; it reuses `features.py`, so charts and model see the same states.
+- **Trade-offs:** statistics up to one hour old; one more job to monitor.
+
+### Frontend
+
+#### React, TypeScript and Vite
+- **Choice:** a React single-page app in TypeScript, built with Vite.
+- **Alternatives:** plain HTML and JavaScript; Vue or Svelte; Next.js.
+- **Why:** React is the most widely used UI library (useful for learning and for the portfolio); TypeScript catches mismatches with the API at build time; Vite is fast and simple. No server-side rendering is needed for a map.
+- **Trade-offs:** a build step and a `node_modules` folder; more setup than plain HTML.
+- **Revisit when:** search engines must index pages (then server-side rendering).
+
+#### Leaflet with OpenStreetMap tiles
+- **Choice:** Leaflet through react-leaflet, OpenStreetMap tiles.
+- **Alternatives:** Google Maps; Mapbox; MapLibre with vector tiles.
+- **Why:** free, open source, no account or API key, light, well documented; enough for a few hundred circles.
+- **Trade-offs:** raster tiles look less polished than vector maps; OpenStreetMap's public tile servers have a usage policy, fine for a project but not for heavy traffic.
+- **Revisit when:** the app gets real traffic (use a tile provider) or needs thousands of markers (clustering or vector layers).
+
+#### Data loaded on demand, cached in the browser
+- **Choice:** the station list refreshes every minute; each station's profile loads only when its popup opens and is cached for the visit; requests are cancelled with `AbortController` when a popup closes.
+- **Why:** a few small requests instead of 399 at page load; no updates to closed popups.
+
+### Packaging, quality and automation
+
+#### uv for Python environments
+- **Choice:** uv, `pyproject.toml`, `uv.lock`, a dev dependency group, `uv_build` as build backend.
+- **Alternatives:** pip and venv; Poetry; conda.
+- **Why:** very fast, one tool for environments, dependencies and locking; `uv sync --frozen` gives identical installs in CI and Docker; `--no-dev` keeps scheduled jobs light.
+- **Trade-offs:** a newer tool, so some tutorials still show pip.
+
+#### Docker and Docker Compose, nginx for the frontend
+- **Choice:** one image for the API, a multi-stage image for the frontend (Node build, nginx serve), Compose to start both.
+- **Why:** the app runs the same way on any machine; the frontend image contains only static files; secrets are passed at run time (`env_file`), never baked in.
+- **Trade-offs:** Docker must be installed; images take time to build the first time.
+- **Revisit when:** deploying, since most hosting platforms accept a Dockerfile directly.
+
+#### pytest with fake data
+- **Choice:** unit tests with `monkeypatch` and fake records in `conftest.py`; no real API or database in tests.
+- **Why:** fast, offline, reliable, and able to simulate failures (network down, database missing).
+- **Trade-offs:** the real SQL against Postgres is not tested.
+- **Revisit when:** SQL logic grows; then run a temporary Postgres as a CI service for integration tests.
+
+#### ruff, pre-commit and CI
+- **Choice:** ruff for lint and formatting; pre-commit hooks on every commit; GitHub Actions CI on every push to `main` (backend lint, format check, tests; frontend type check and build).
+- **Why:** problems are fixed before the commit (hooks) and caught on a clean machine (CI); ruff is one fast tool instead of several (flake8, isort, black).
+- **Trade-offs:** hooks can cancel a commit (then add and commit again); CI takes a minute.
+
+### Data analysis
+
+#### pandas, with `merge_asof` on a 15-minute grid
+- **Choice:** pandas for analysis and dataset building; states rebuilt every 15 minutes with `merge_asof`.
+- **Alternatives:** SQL in Postgres; Polars; DuckDB.
+- **Why:** standard, well documented, notebooks-friendly; `merge_asof` is exactly "the last event before each moment". 15 minutes matches the forecast horizons (multiples of 15) and keeps the dataset manageable (about 320,000 rows per horizon).
+- **Trade-offs:** everything in memory; dataset building takes about 15 seconds for three horizons and will grow with the history.
+- **Revisit when:** months of history make it slow; then compute features once for all horizons, or move to Polars or DuckDB.
+
+#### Paris time, analyses starting at the first collector run
+- **Why:** people charge by local clock; stale points have events months old that are not the start of the data.
+
+### Machine learning
+
+#### Station-level target, "at least one point free"
+- **Choice:** predict for a station, not for a single plug.
+- **Why:** drivers go to a station and take any free point; a station-level target is less noisy and matches the map.
+- **Trade-offs:** does not say which point will be free; a driver needing one specific connector is served by filtering the points first.
+
+#### Features from `first_seen_at`, target from `last_updated`
+- **Why:** features must use only what the system knew at that moment; the target must be the truth. This avoids a subtle leak of a few minutes.
+
+#### Time split with a gap equal to the horizon, no random split
+- **Why:** neighbouring rows are nearly identical, so a random split would let the model memorise its way to good scores; in real use the model predicts days it has never seen. The gap removes training rows whose answer lies in the test period.
+- **Trade-offs:** with little data, the test period covers only a few days (mostly weekdays in early runs).
+
+#### Two baselines before any model
+- **Choice:** "same as now" and the historical rate by free points, hour and horizon.
+- **Why:** a model is only worth its complexity if it beats simple rules; the first baseline is what drivers already see, the second is what a careful analyst would compute by hand.
+
+#### Brier score, log loss and AUC on subsets instead of accuracy
+- **Why:** the target is imbalanced (90% "free"), so accuracy rewards lazy forecasts and ignores confidence. Brier and log loss reward honest probabilities (the best score comes from giving the true chance, unlike the absolute error, which rewards exaggerating). AUC on "full now" and "free now" rows measures the hard cases, which overall averages hide.
+
+#### LightGBM
+- **Choice:** gradient-boosted trees with LightGBM.
+- **Alternatives:** logistic regression; random forest; XGBoost or CatBoost; a neural network.
+- **Why:** the best-performing family on tabular data of this kind; learns interactions on its own (hour × day type × free points), handles categorical features (arrondissement) and missing values natively, trains on a million rows in seconds, and gives feature importances.
+- **Trade-offs:** less directly interpretable than logistic regression; many settings (kept at sensible defaults, with early stopping for the number of trees).
+- **Revisit when:** a simple model gets close (then prefer it for simplicity), or the data becomes sequential enough to justify sequence models.
+
+#### One model for three horizons
+- **Why:** related questions share patterns; three times more rows; one model to track and serve. `horizon_min` lets the model learn how the answer drifts towards the usual level as the horizon grows.
+- **Trade-offs:** the stacked dataset is three times larger, and features are currently rebuilt per horizon (to optimise).
+
+#### Early stopping on a time-based validation period
+- **Why:** picks the number of trees without touching the test period; the validation set is the last 15% of the training period, so it also respects time order.
+
+#### Arrondissement as a category; `hour` dropped
+- **Why:** arrondissement numbers are labels, not quantities, so trees should group them by behaviour, not by number order; the category list is saved with the model so serving encodes them identically. `hour` duplicates `minute_of_day`.
+
+### MLOps
+
+#### MLflow with a local SQLite store
+- **Choice:** MLflow tracking in `mlflow.db`; artifacts (score table, importance, model) attached to each run; MLflow only in the dev dependencies.
+- **Alternatives:** a CSV of results; Weights & Biases or other hosted trackers; a remote MLflow server.
+- **Why:** free, open source, standard in MLOps, works offline; each experiment is comparable with the reference run; nothing to host yet.
+- **Trade-offs:** the logbook lives on one laptop and is not shared or backed up; GitHub Actions cannot write to it.
+- **Revisit when:** training is scheduled on GitHub Actions or a server; then use a remote tracking server or store run results as artifacts.
+
+#### Model saved as a LightGBM text file with a JSON description
+- **Why:** the API can reload it without MLflow; the description (date, features, horizons, categories, trees) makes the file understandable months later and lets serving check it uses the same features.
+- **Revisit when:** several model versions must be served or rolled back; then use a model registry.
+
+#### Generated files outside Git
+- **Choice:** `models/`, `mlflow.db`, `mlruns/`, `mlartifacts/` in `.gitignore`.
+- **Why:** they can be recreated from code and data, and binary files bloat the repository.
+
+### Code organisation
+
+#### Package organised by pipeline stage, shared `config.py` and `db.py`
+- **Why:** each folder answers one question (`ingest/`, `stats/`, `ml/`, `api/`); settings and database helpers are written once; the layout scales to the next steps (forecast serving, monitoring, retraining).
+- **Trade-offs:** imports are a little longer; moving files required updating workflows, Docker and tests (done in one dedicated commit).
+
+#### Commands declared in `pyproject.toml`
+- **Choice:** `belib-collect`, `belib-load-events`, `belib-load-static`, `belib-station-stats`, `belib-train`; each points to a function callable with no arguments (`cli()` reads the command line and calls `main()`).
+- **Why:** workflows and Docker no longer depend on file paths; `main()` stays callable from tests and notebooks.
+- **Trade-offs:** needs a build system (`uv_build`) and `uv sync` after changes.
+
+#### `features.py` shared by training, statistics and (soon) serving
+- **Why:** the same code builds states and features everywhere, which prevents training/serving skew: the model sees in production exactly what it saw in training.
 
 ---
 
@@ -209,19 +489,23 @@ Data window: Wed 25 Nov 18:30 → Mon 30 Nov 09:15 (about 4.6 days, one full wee
 - [ ] Are the points without a location exactly the "Mise en service planifiée" ones? (check one ID in `state/latest.csv`)
 - [x] How are points grouped into stations? By `adresse_station` (same coordinates)
 - [ ] Do all points at an address belong to one station? (two stations at the same address?)
-- [ ] Are short sessions (under 15 minutes) fast charges or failed attempts? (needs charger power from the static dataset)
+- [ ] Are short sessions (under 15 minutes) fast charges or failed attempts? (charger power is now available in `point_specs`; to check)
 - [ ] What explains sessions of 0 minutes and the very long sessions (up to 66 h)?
 - [x] How many points stay broken for long periods? 50 the whole time, 66 more than half the time
-- [ ] Which forecast horizon is most useful: 15, 30 or 60 minutes?
+- [x] Which forecast horizon gains most over "same as now"? 60 minutes (35% lower Brier score, against 22% at 15 minutes)
 - [x] Weekday vs weekend: how different are the patterns? The weekend is shifted about 2 hours later and is flatter; largest gap at 10 h (see Analysis findings)
 - [ ] Do Saturday and Sunday differ from each other? First signal on 30 Nov: Sunday morning quieter (about 29% vs 35%), Saturday evening busier (about 57% vs 48%). Needs several weekends.
 - [ ] What are the five longest sessions (up to 66 h): cars left for days, or points stuck on "Occupé"? (notebook cell lists them)
 - [ ] Do the arrondissement differences hold over more days? Are they related to the number of points per arrondissement?
-- [ ] Is "arrivals per hour" the right history metric for the popup, or should it be occupancy per hour?
+- [x] Is "arrivals per hour" the right history metric for the popup? No: replaced on 4–5 Dec by the chance of a free charger by hour
   - 28 Nov: first test on 19 Rue Tronchet (8e): no arrivals 0–4 h, activity from 5 h, peaks at 9–10 h and 13 h, about 28 arrivals per day. Values are coarse (multiples of about 0.33) with only 3 days of data.
-- [ ] Should the popup separate weekdays and weekends once enough data is available?
+- [x] Should the popup separate weekdays and weekends? Yes: two tabs since 4–5 Dec, defaulting to today's type
 - [ ] How often do GitHub Actions infrastructure errors interrupt collection? (first occurrence: 29 Nov, 30 minutes)
 - [ ] Does the Paris API have call limits? (matters if polling becomes more frequent)
+- [ ] Do each station's habits improve the forecasts on full stations (AUC 0.72 in the first run)?
+- [ ] Does charger power improve the forecasts (a 50 kW point frees up faster)?
+- [ ] How should the 60 points without static information be presented?
+- [ ] Which v2 features do drivers value most? (user research)
 
 ---
 
@@ -234,21 +518,28 @@ Collection (every 5 minutes)
 cron-job.org
   → POST GitHub API workflow_dispatch (token)
     → .github/workflows/collect.yml
-      → src/belib_forecast/collect_once.py
-        → Paris open-data API
+      → belib-collect data-branch            (ingest/collect.py)
+        → Paris open-data API (live)
       → commit CSVs to the `data` branch
 
-Loading (every hour, minute 7)
+Loading and statistics (every hour, minute 7)
 cron-job.org
   → POST GitHub API workflow_dispatch (same token)
     → .github/workflows/load.yml
-      → src/belib_forecast/load_to_db.py data-branch --days 2
+      → belib-load-events data-branch --days 2   (ingest/load_events.py)
+      → belib-load-static                        (ingest/load_static.py)
+      → belib-station-stats data-branch          (stats/station_stats.py)
         → Postgres on Neon (DATABASE_URL secret)
 
+Training (manual for now)
+belib-train ~/projects/belib-data              (ml/train.py)
+  → models/arrival_model.txt + .json
+  → MLflow (mlflow.db)
+
 Serving (on request)
-React map → FastAPI
+React map → FastAPI (api/main.py)
   → live status: Paris open-data API (60 s cache)
-  → history: Postgres (pooled URL)
+  → specs, reliability, profiles: Postgres (pooled URL, 1-hour cache)
 ```
 
 ### Database tables (Postgres on Neon)
@@ -258,6 +549,9 @@ React map → FastAPI
 | `points` | Static info per charging point | `id_pdc` |
 | `events` | Every status change seen by the collector | `(id_pdc, last_updated, statut)`; index on `last_updated` |
 | `runs` | Log of every collector run | `run_at` |
+| `point_specs` | Power, connectors and other static details per point | `id_pdc` |
+| `station_profiles` | Chance of a free charger per station, day type and hour | `(adresse_station, day_type, hour)` |
+| `station_reliability` | Share of time out of service over the last 7 days | `adresse_station` |
 
 Schema: `sql/schema.sql`. Freshness check (Neon SQL Editor):
 
@@ -282,32 +576,45 @@ Local copy: `~/projects/belib-data` (Git worktree). Update with `git -C ~/projec
 belib-forecast/
 ├── .github/workflows/
 │   ├── collect.yml                 data collection (every 5 minutes)
-│   ├── load.yml                    loading into Postgres (every hour)
+│   ├── load.yml                    loading and station statistics (every hour)
 │   └── ci.yml                      lint, tests, frontend build (every push to main)
-├── docs/                           NOTES.md, PROGRESS.md, PROJECT_GUIDE.md, img/
+├── docs/                           NOTES.md, PROGRESS.md, PROJECT_GUIDE.md, PROJECT_V2.md, img/
 ├── frontend/                       React app + Dockerfile
-├── notebooks/                      01_eda.ipynb
-├── scripts/                        explore.py
+├── notebooks/                      01_eda.ipynb, 02_dataset.ipynb
+├── scripts/                        explore.py, explore_static.py (one-off exploration)
 ├── sql/                            schema.sql
-├── src/belib_forecast/             api.py, collect_once.py, load_to_db.py
-├── tests/                          conftest.py, test_api.py, test_collect_once.py, test_load_to_db.py
+├── src/belib_forecast/
+│   ├── config.py                   paths, Paris URLs, status names, time zone
+│   ├── db.py                       connection, table creation, stage_and_insert
+│   ├── features.py                 reading the CSVs, training dataset (shared by training and API)
+│   ├── ingest/                     collect.py, load_events.py, load_static.py
+│   ├── stats/                      station_stats.py (reliability, profiles)
+│   ├── ml/                         train.py
+│   └── api/                        main.py (endpoints), schemas.py (response models)
+├── tests/                          conftest.py + one test file per module (45 tests)
 ├── .pre-commit-config.yaml         checks run on every commit
 ├── compose.yaml
 ├── Dockerfile
-├── pyproject.toml
+├── pyproject.toml                  dependencies and commands (belib-collect, belib-train...)
 ├── README.md
 └── uv.lock
 ```
+
+Not committed: `.env`, `data/`, `models/`, `mlflow.db`, `mlruns/`, `mlartifacts/`.
 
 ### Running the app locally
 
 | Mode | Command | URL |
 |---|---|---|
-| Development: API | `uv run fastapi dev src/belib_forecast/api.py` | http://127.0.0.1:8000 (docs: `/docs`) |
+| Development: API | `uv run fastapi dev src/belib_forecast/api/main.py` | http://127.0.0.1:8000 (docs: `/docs`) |
 | Development: frontend | `cd frontend && npm run dev` | http://localhost:5173 |
 | Docker: whole app | `docker compose up --build` (stop the development API first: same port 8000) | http://localhost:8080 (API on port 8000) |
 | Notebook | `uv run jupyter lab` | http://localhost:8888 |
-| Load data into Postgres (manual) | `uv run src/belib_forecast/load_to_db.py ~/projects/belib-data` | — |
+| Load data into Postgres (manual) | `uv run belib-load-events ~/projects/belib-data` | — |
+| Load static data (manual) | `uv run belib-load-static` | — |
+| Station statistics (manual) | `uv run belib-station-stats ~/projects/belib-data` | — |
+| Train the arrival model | `uv run belib-train ~/projects/belib-data` (pull the data first) | — |
+| MLflow interface | `uv run mlflow ui --backend-store-uri sqlite:///mlflow.db` | http://127.0.0.1:5000 |
 | Tests | `uv run pytest -v` | — |
 | All pre-commit checks | `uv run pre-commit run --all-files` | — |
 
@@ -317,7 +624,7 @@ belib-forecast/
 |---|---|---|---|
 | `CORS_ORIGINS` | API | Run time | `http://localhost:5173,http://127.0.0.1:5173`; `http://localhost:8080` in Docker |
 | `VITE_API_URL` | Frontend | Build time | `http://127.0.0.1:8000`; `http://localhost:8000` in Docker |
-| `DATABASE_URL` | Loader (and API as fallback) | Run time | Direct connection string; `.env` locally, GitHub secret in Actions |
+| `DATABASE_URL` | Loaders and statistics job (and API as fallback) | Run time | Direct connection string; `.env` locally, GitHub secret in Actions; read by `db.database_url()` |
 | `DATABASE_URL_POOLED` | API | Run time | Pooled connection string; `.env` locally |
 
 ### Continuous integration and pre-commit
@@ -327,7 +634,7 @@ belib-forecast/
 | ruff check (lint) | pre-commit, CI | every commit, every push to `main` |
 | ruff format | pre-commit (fixes), CI (`--check`) | every commit, every push to `main` |
 | End-of-file, trailing whitespace, YAML, large files, private keys | pre-commit | every commit |
-| pytest (17 tests) | CI (and locally with `uv run pytest`) | every push to `main` |
+| pytest (45 tests) | CI (and locally with `uv run pytest`) | every push to `main` |
 | TypeScript check + frontend build | CI | every push to `main` |
 
 If pre-commit reports "files were modified by this hook": `git add -A`, then commit again.
@@ -350,10 +657,11 @@ Rules: never commit, paste in a chat or show in a screenshot; rotate immediately
 | `GET /points/{id_pdc}` | Paris API (cached 60 s) | One point, or 404 |
 | `GET /stats` | Paris API (cached 60 s) | Count of points by status |
 | `GET /arrondissements` | Paris API (cached 60 s) | Free and total points per arrondissement |
-| `GET /stations` | Paris API (cached 60 s) | Points grouped by address (399 stations) |
-| `GET /stations/activity?adresse=...` | Postgres | Average arrivals per hour of the day (24 rows), or 404 |
+| `GET /stations?min_power=&connector=` | Paris API (cached 60 s) + Postgres (1-hour cache) | Points grouped by address (399 stations), with power, connectors, free fast chargers and reliability; optional filters |
+| `GET /stations/profile?adresse=...` | Postgres | Chance of a free charger by hour, weekdays and weekend; 404 if no profile, 503 without database |
+| `GET /stations/activity?adresse=...` | Postgres | Average arrivals per hour of the day; no longer used by the map (to remove) |
 
-Example: `curl -s -G http://localhost:8000/stations/activity --data-urlencode "adresse=19 Rue Tronchet 75008 Paris"`
+Example: `curl -s -G http://localhost:8000/stations/profile --data-urlencode "adresse=19 Rue Tronchet 75008 Paris"`
 
 ### Token
 
@@ -367,7 +675,7 @@ Example: `curl -s -G http://localhost:8000/stations/activity --data-urlencode "a
 - the `error` column is empty
 - `n_new_events` is not stuck at 0
 - cron-job.org history shows 204 responses for both jobs
-- the "Load data into Postgres" workflow ran about every hour, all green
+- the "Load data into Postgres" workflow ran about every hour, all green (events, static data and station statistics)
 - the freshness query in Neon returns times within the last hour
 - no unexpected gap between collector runs (normal gap: about 5 minutes):
 
@@ -382,3 +690,5 @@ Known gaps: 25 Nov 17:21 → 19:25 UTC (setup); 29 Nov 03:01 → 03:31 UTC (GitH
 
 - Alert when the latest collector run is more than 15 minutes old.
 - Alert when the latest load into Postgres is more than 2 hours old.
+- Compare each served forecast with what actually happened; track Brier score over time.
+- Alert when the station statistics are more than 2 hours old.

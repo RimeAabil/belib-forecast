@@ -1,9 +1,11 @@
 # Belib' Forecast — Progress
 
-Forecasting the availability of Belib' EV charging points in Paris.
+Helping electric-car drivers in Paris find a Belib' charger that works for their car, when they get there.
 Goal: learn web development and MLOps through one end-to-end data science project.
 
-**Started:** 25 Nov 2026 · **Target:** about 4 weeks · **Repo:** https://github.com/RimeAabil/belib-forecast · **Last update:** 30 Nov 2026
+**Started:** 25 Nov 2026 · **Target:** about 4 weeks · **Repo:** https://github.com/RimeAabil/belib-forecast · **Last update:** 8 Dec 2026
+
+Since 4–5 Dec the project follows the **v2 definition** (see `docs/PROJECT_V2.md`): instead of one 30-minute forecast, it answers four driver questions (fast chargers and connectors, reliability and best times, arrival forecast, wait or leave).
 
 ---
 
@@ -12,15 +14,20 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 | Part | Status | Details |
 |---|---|---|
 | Data collection (24/7) | Done | cron-job.org → GitHub Actions → `data` branch, every 5 minutes |
-| Database loading (24/7) | Done | cron-job.org → GitHub Actions → Postgres on Neon, every hour at minute 7 |
-| Database (Postgres on Neon) | Done | Tables `points`, `events`, `runs`; 45,198 events at first load |
-| Backend (FastAPI) | Done | Live endpoints + history endpoint `/stations/activity` (verified on real data) |
-| Frontend (React + Leaflet) | Done | Station map (399 stations), refreshes every minute, hourly activity chart in each popup |
-| Docker | Done | `docker compose up --build` works; API container receives the database URLs through `env_file` |
-| Tests and CI | Done | 17 pytest tests; CI on every push to `main` (lint, formatting, tests, frontend build); pre-commit hooks |
-| Exploratory analysis | Done (second pass) | `notebooks/01_eda.ipynb`, rerun on 30 Nov with a full weekend; weekday vs weekend comparison |
-| Model | Not started | Needs at least one full week of data (from Wed 2 Dec) |
-| Deployment and monitoring | Not started | Week 4 |
+| Database loading (24/7) | Done | cron-job.org → GitHub Actions → Postgres on Neon, every hour at minute 7: events, static data, station statistics |
+| Database (Postgres on Neon) | Done | Tables `points`, `events`, `runs`, `point_specs`, `station_profiles`, `station_reliability` |
+| Backend (FastAPI) | Done | Live stations with power, connectors and reliability; filters; `/stations/profile` (chance of a free charger by hour) |
+| Frontend (React + Leaflet) | Done | Station map (399 stations), filters (connector, fast only), reliability badge, "best time to come" chart in each popup |
+| Docker | Done | `docker compose up --build` works |
+| Tests and CI | Done | 45 pytest tests; CI on every push to `main`; pre-commit hooks |
+| Exploratory analysis | Done | `notebooks/01_eda.ipynb` (behaviour), `notebooks/02_dataset.ipynb` (training data, baseline, feature study) |
+| Project redefinition (v2) | Done | `docs/PROJECT_V2.md`, 4–5 Dec |
+| v2 feature 1: fast chargers and connectors | Done | Step 16 |
+| v2 feature 2: reliability and best times | Done | Step 17 |
+| v2 feature 3: arrival forecast | Model trained (first version) | Step 18 done; serving on the map is step 19 |
+| v2 feature 4: wait or leave | Not started | Step 20 |
+| Code organisation | Done | Package organised by pipeline stage (`ingest/`, `stats/`, `ml/`, `api/`), shared `config.py` and `db.py`, short commands (`belib-train`...) |
+| Deployment and monitoring | Not started | Step 21 |
 
 ---
 
@@ -79,35 +86,56 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 - [x] pre-commit hooks (`.pre-commit-config.yaml`): ruff check and format, end-of-file and whitespace fixes, YAML check, large-file and private-key detection
 - [ ] CI badge in the README
 
-### Week 3 — Modeling
-- [ ] Define the target (likely: at least one point free at the station in 30 minutes)
-- [ ] Training dataset (one row = one station at one moment)
-- [ ] Train/test split by time (no leakage)
-- [ ] Baseline 1: status in 30 minutes = status now
-- [ ] Baseline 2: historical probability for this station at this hour
-- [ ] LightGBM model beating both baselines
-- [ ] Experiments tracked in MLflow
-- [ ] Best model registered and served by the API (`/forecast`)
+### Week 3 — Training dataset and project redefinition
+- [x] Target defined: at least one point free at the station at the arrival time
+- [x] Training dataset builder (`features.py`): one row = one station at one moment, every 15 minutes
+- [x] Point-in-time features: built from what was known at the time (`first_seen_at`), target from the truth (`last_updated`)
+- [x] Rows overlapping collection gaps removed; stations with no working point removed
+- [x] Tests for the dataset builder, including leakage checks
+- [x] Notebook `02_dataset.ipynb`: dataset, time split, first baseline, feature study (mutual information, redundancy)
+- [x] Finding: "same as now" is right 94% of the time; the uncertainty is concentrated in full stations and trips planned ahead
+- [x] Project redefined around drivers' needs (v2, `docs/PROJECT_V2.md`)
 
-### Week 4 — Production
-- [ ] Forecasts shown on the map
+### v2 — Driver features
+- [x] Step 16: static dataset (power, connectors) loaded hourly into `point_specs` (`load_static.py`)
+- [x] Step 16: stations show maximum power, connectors and free fast chargers (43 kW or more)
+- [x] Step 16: filters by connector and "fast chargers only", applied by the API
+- [x] Step 17: station statistics batch job (`station_stats.py`), run hourly after loading
+- [x] Step 17: reliability badge (share of time out of service, last 7 days)
+- [x] Step 17: "chance of a free charger by hour" chart, weekdays and weekend, with best and busiest times
+- [x] Step 18: arrival model, one LightGBM model for 15, 30 and 60 minutes (`ml/train.py`)
+- [x] Step 18: time split with a gap equal to the horizon; early stopping on a validation period
+- [x] Step 18: two baselines ("same as now", historical rate) and scores per horizon (Brier, log loss, AUC on full and free stations)
+- [x] Step 18: experiments tracked in MLflow; model saved in `models/` with its description
+- [ ] Step 18b: station habits feature (historical chance of a free charger at this station and hour, from the training period only), compared with the first run in MLflow
+- [ ] Step 19: serve forecasts (`/forecast?horizon=...`) and an arrival-time selector on the map
+- [ ] Step 20: wait-or-leave model for full stations
+- [ ] User research: short conversations with electric-car drivers
+
+### Code organisation (8 Dec)
+- [x] Package organised by pipeline stage: `ingest/`, `stats/`, `ml/`, `api/`
+- [x] Shared settings in `config.py` (paths, Paris URLs, status names, time zone)
+- [x] Shared database helpers in `db.py` (connection, table creation, `stage_and_insert`)
+- [x] API models in `api/schemas.py`
+- [x] Short commands in `pyproject.toml`: `belib-collect`, `belib-load-events`, `belib-load-static`, `belib-station-stats`, `belib-train`
+- [x] Workflows and Dockerfile updated to the new layout; collector runs with `--no-dev`
+- [ ] Compute features once for all horizons (dataset building currently repeats them three times)
+- [ ] Remove the unused `/stations/activity` endpoint
+
+### Step 21 — Production
 - [ ] Each forecast compared automatically with what actually happened
-- [ ] Monitoring page: accuracy over time, data freshness, collector health
+- [ ] Monitoring page: forecast quality over time, data freshness, collector health
 - [ ] Scheduled retraining
-- [ ] Tests (pytest) for the API and the collector
-- [ ] CI with GitHub Actions: lint, tests, build
 - [ ] CD: automatic deploy on push
 - [ ] App deployed online with a public URL
-- [ ] README: architecture diagram, results, lessons learned
+- [ ] README: architecture diagram, results, lessons learned, CI badge
 - [ ] Demo video
 - [ ] Portfolio case study
 - [ ] First blog post
 
 ### Stretch goals
-- [ ] Add charger power (`puiss_max`) from the static Belib' dataset
-- [ ] Show fast vs slow chargers on the map
-- [ ] Add weather features
-- [ ] Session-duration model ("when will this charger be free?")
+- [ ] Charger power as a model feature
+- [ ] Weather features
 - [ ] Extend to the national IRVE dataset
 
 ---
@@ -206,6 +234,69 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 | Least busy | 19e, Paris centre 38% | Paris centre 36%, 19e 38%, 18e and 20e 39% |
 | Collector runs, gaps over 15 min | — | 2 (25 Nov setup, 29 Nov GitHub incident) |
 
+### Training dataset (notebook `02_dataset.ipynb`, data up to 4 Dec)
+
+| Metric | Value |
+|---|---|
+| Rows (one station every 15 minutes, 30-minute horizon) | 320,220 |
+| Stations | 395 |
+| Period | 25 Nov 19:30 → 4 Dec 09:15 UTC |
+| Rows with a free point 30 minutes later | 90.5% |
+| Baseline "same as now", accuracy | 94.0% |
+| Rows where the situation changes within 30 minutes | 6.0% |
+| Full now → a point frees up within 30 minutes | 33.5% |
+| Free now → full within 30 minutes | 3.3% |
+| Most informative features (mutual information) | `n_free` 0.145, `share_free` 0.140, `n_busy` 0.075 |
+| Redundant pair removed | `hour` and `minute_of_day` (correlation 1.00): `hour` dropped |
+
+### Static dataset (step 16)
+
+| Metric | Value |
+|---|---|
+| Located points matched by identifier | 1,958 of 2,018 (97%) |
+| Points without static information | 60 (identifiers starting with `E900`) |
+| 3–4 kW | 186 points (9%) |
+| 7 kW | 1,588 points (81%) |
+| 22 kW | 136 points (7%) |
+| 43–50 kW (fast DC) | 51 points (3%) |
+
+### Arrival model, first run (8 Dec)
+
+Data up to 8 Dec; time split at 4 Dec 19:27 UTC (70% train, 30% test).
+
+| Metric | Value |
+|---|---|
+| Rows (3 horizons stacked) | 1,004,417 train · 426,644 test |
+| Time to build the dataset | 15 s |
+| Time to train | 6 s |
+| Trees kept by early stopping | 213 (of 1,000 allowed) |
+
+Scores on the test period, all horizons (Brier and log loss: lower is better; AUC: higher is better):
+
+| Predictor | Brier | Log loss | Accuracy | AUC full now | AUC free now |
+|---|---|---|---|---|---|
+| Same as now | 0.0619 | 0.855 | 0.938 | 0.50 | 0.50 |
+| History | 0.0448 | 0.155 | 0.941 | 0.70 | 0.87 |
+| LightGBM | **0.0438** | **0.149** | **0.942** | **0.72** | **0.89** |
+
+Brier score by horizon:
+
+| Horizon | Same as now | History | LightGBM | LightGBM vs same as now |
+|---|---|---|---|---|
+| 15 min | 0.0444 | 0.0354 | 0.0348 | 22% lower |
+| 30 min | 0.0609 | 0.0449 | 0.0439 | 28% lower |
+| 60 min | 0.0807 | 0.0543 | 0.0528 | 35% lower |
+
+Feature importance (share of total gain): `n_free` 66%, `share_free` 11%, `minute_of_day` 7%, `arrondissement` 3%, all others 2% or less; `is_weekend` about 0%.
+
+What it means:
+- The historical rate already removes most of the error of "same as now"; LightGBM adds about 2% more.
+- The gain grows with the horizon, as expected: the further ahead, the less the current state tells.
+- Accuracy barely separates the predictors, while Brier and log loss do: accuracy is not a useful metric here.
+- Full stations remain the hard case (AUC 0.72).
+- The training period contains a single weekend, so the model cannot learn weekend behaviour yet.
+- The model knows the arrondissement but not the station; adding each station's habits is the next experiment.
+
 ### Reminders
 
 | Item | Date |
@@ -225,9 +316,11 @@ Goal: learn web development and MLOps through one end-to-end data science projec
 - [x] Occupancy by day and hour (`docs/img/occupancy_heatmap.png`)
 - [x] Occupancy by arrondissement (`docs/img/occupancy_by_arrondissement.png`)
 - [x] Weekday vs weekend (`docs/img/weekday_vs_weekend.png`)
-- [ ] Station popup with the hourly activity chart
+- [ ] Station popup with the "best time to come" chart and reliability badge
+- [ ] Map filters (connector, fast chargers only)
 - [ ] CI checks on a commit
-- [ ] Model vs baselines results
+- [ ] Model vs baselines results (score table)
+- [ ] MLflow run page
 - [ ] Monitoring page
 
 ---
@@ -288,7 +381,7 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **`TestClient`:** sends requests to the FastAPI app without starting a server.
 - **Continuous integration:** every push to `main` is checked on a clean machine; a red check blocks bad changes early.
 - **CI branch filter:** CI runs only on `main`, not on the `data` branch that changes every 5 minutes.
-- **pre-commit:** runs checks on every `git commit`; if a hook fixes a file, add it and commit again.
+- **pre-commit:** runs checks on every `git commit`; if a hook fixes a file, the commit is cancelled: `git add -A` and commit again.
 - **Final newline:** every text file ends with a newline; a missing one failed the first CI run.
 - **Local hooks vs CI:** hooks can be skipped locally; CI is the safety net.
 
@@ -314,6 +407,51 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **Rotating a leaked secret:** if a password is exposed (pasted in a chat, committed, shown in a screenshot), reset it immediately.
 - **Workflow permissions:** `contents: read` for a workflow that never pushes (least privilege).
 - **Two schedules, one token:** the same fine-grained token triggers both workflows (collect every 5 minutes, load every hour).
+
+### Machine learning: data and evaluation
+- **Target:** what the model predicts; here, whether at least one point is free at the station at the arrival time.
+- **Data leakage:** the model sees, during training or testing, information it would not have in real use; scores then look better than reality.
+- **Point-in-time features:** features built only from what was known at that moment (`first_seen_at`), never from later corrections.
+- **Time split:** train on the past, test on the most recent period, because in real use the model predicts days it has never seen. A random split would put almost identical neighbouring rows (15 minutes apart) on both sides.
+- **Cutoff:** the moment that separates training from testing; `start + (end - start) × (1 - test_share)`, e.g. 70% of the way through the period.
+- **Gap (embargo) equal to the horizon:** a training row is kept only if its answer (time + horizon) is known before the cutoff.
+- **Baseline:** a simple rule the model must beat; without one, a score means nothing.
+- **Imbalanced target:** 90% "free"; a lazy forecast is right 90% of the time, so accuracy is misleading.
+- **Brier score:** average squared gap between the probability and the outcome (1 or 0); 0 is perfect. Squaring makes confident mistakes costly, and the best score is obtained by giving the true chance (unlike the absolute error, which rewards exaggerating towards 0 or 100%).
+- **Log loss:** like Brier but much harsher on confident mistakes; infinite for a 0% or 100% forecast that is wrong, hence clipping probabilities.
+- **AUC:** over all pairs (one positive, one negative), the share where the positive gets the higher probability; 0.5 is a coin flip, 1 is perfect sorting. Measures ranking, not the size of the probabilities.
+- **Scores on subsets:** AUC on "full now" and "free now" rows, because the average over all rows is dominated by easy cases.
+- **Mutual information:** how much knowing a feature reduces uncertainty about the target, including non-linear links.
+- **Redundant features:** two features carrying the same information (`hour` and `minute_of_day`); keep one.
+
+### Machine learning: models
+- **Decision tree:** a sequence of yes/no questions on the features, ending in a prediction.
+- **Gradient boosting (LightGBM):** hundreds of small trees built one after another, each correcting the errors of the previous ones; the learning rate sets how much each tree corrects.
+- **Overfitting:** the model memorises noise in the training data; the training score keeps improving while the score on unseen data stops improving or gets worse.
+- **Validation set and early stopping:** the last part of the training period is held back; training stops when its score has not improved for 50 trees, and the best number of trees is kept. Validation chooses settings; the test gives the final grade.
+- **Multi-horizon model:** one model for 15, 30 and 60 minutes, with `horizon_min` as a feature; the same situation appears once per horizon. Related questions share patterns, and there is one model to maintain.
+- **Drift towards the usual level:** the further ahead, the closer the forecast gets to the station's usual chance at that hour; a full station's chance rises with the horizon, a free station's chance falls.
+- **Categorical features (`astype("category")`):** labels such as arrondissements are not quantities; as categories, trees can group them freely ("is it in {8e, 16e, 17e}?"). The list of categories is saved with the model so the API encodes them the same way.
+- **Feature importance (gain):** the share of the model's improvement that comes from splits on each feature.
+- **Training/serving skew:** differences between how features are built for training and for live forecasts; avoided by sharing `features.py`.
+
+### MLOps: experiment tracking
+- **MLflow:** a logbook of training runs; each run records its parameters, its metrics and its files (artifacts), so experiments can be compared.
+- **Tracking store:** where MLflow keeps the logbook; here a local SQLite file (`mlflow.db`), not committed to Git.
+- **Reference run:** the first run, against which every later experiment is compared.
+- **Generated outputs stay out of Git:** `models/`, `mlflow.db`, `mlruns/` and `mlartifacts/` can be recreated, so they are in `.gitignore`.
+- **Measure before optimising:** time each stage (dataset building 15 s, training 6 s) to know where the cost really is.
+
+### Python packaging and project structure
+- **Organising by pipeline stage:** one folder per stage (`ingest/`, `stats/`, `ml/`, `api/`), so each folder answers one question.
+- **Single source of truth (`config.py`, `db.py`):** shared settings and helpers written once; a change is made in one place.
+- **Package `__init__.py`:** marks a folder as a Python package; it can also re-export names (`app`) so old import paths keep working.
+- **Entry points (`[project.scripts]`):** short commands such as `uv run belib-train`; they need a `[build-system]` and stay valid when files move.
+- **`main` vs `cli`:** `main` does the work with Python values; `cli` reads the command line and calls `main`. The command must point to a function callable with no arguments.
+- **`git mv`:** moves a file and keeps its history.
+- **One change per commit:** a reorganisation is committed alone, so any breakage is clearly caused by the move; the tests confirm it is safe.
+- **`--no-dev` in automation:** installs only runtime dependencies, keeping scheduled jobs fast.
+- **File permissions:** a read-only file (`chmod u+w` to fix) makes pre-commit hooks fail.
 
 ### Docker
 - **Image vs container:** an image is a frozen package (code, dependencies, system); a container is a running instance of it.
@@ -413,3 +551,21 @@ Short reference definitions. Rewrite them in your own words when you can.
 - Weekday vs weekend comparison: the weekend is shifted about 2 hours later and is flatter; largest gap at 10 h (−21.9 points); weekend slightly busier between 16 h and 18 h.
 - Updated the notebook: all interpretations rewritten with the 4.6-day results; new section on collection gaps; new cell on very short and very long sessions; weekday vs weekend as section 8; summary moved to the end; absolute image path; deprecated `dayofweek` replaced by `day_of_week`.
 - Key results of the rerun: 22% noise again (structural); median session stable at about 2 h 30; longest session 66 h; quietest moment Sunday 9 h (about 29%); Saturday evening busy, Sunday evening quiet; arrondissement ranking unchanged; 79% of points never broken.
+
+### 1–4 Dec 2026
+- Wrote the training dataset builder (`features.py`) with point-in-time features, the target from the truth, gap removal and tests.
+- Notebook `02_dataset.ipynb`: 320,220 rows, 395 stations; time split; baseline "same as now" right 94% of the time; feature study (mutual information, redundancy).
+- Concluded that the 30-minute forecast alone adds little for drivers.
+
+### 4–5 Dec 2026
+- Redefined the project (v2): four driver features; wrote `docs/PROJECT_V2.md`.
+- Step 16: explored the static Belib' dataset (97% of located points matched; only 51 fast points); loaded it hourly into `point_specs`; power, connectors, fast chargers and filters in the API and on the map.
+- Step 17: station statistics job (reliability over the last 7 days, chance of a free charger by hour on weekdays and weekends), run hourly; reliability badge and "best time to come" chart in each popup, with plain wording for drivers.
+- Step 18: wrote the training script (`train.py`): one LightGBM model for three horizons, time split with a gap, two baselines, scores per horizon, MLflow tracking.
+
+### 8 Dec 2026
+- Studied the concepts behind step 18 one at a time: why the split is by time, how probabilities are scored (Brier, log loss, AUC), the hard cases (full stations), multi-horizon modelling, boosting and early stopping, the cutoff formula, categorical features.
+- First training run on real data (up to 8 Dec): LightGBM beats both baselines on every horizon and every score; about 2% better than the historical rate; gain over "same as now" grows from 22% (15 min) to 35% (60 min); full stations remain the hard case (AUC 0.72).
+- Reorganised the code by pipeline stage, with `config.py`, `db.py`, API schemas and short commands; updated workflows and the Dockerfile; all 45 tests pass.
+- Learned two Git lessons: pre-commit cancels the commit when it fixes files; read-only files make hooks fail.
+- Next: add each station's habits as a feature, computed from the training period only, and compare with the first run in MLflow.
