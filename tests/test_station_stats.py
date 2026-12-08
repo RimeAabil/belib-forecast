@@ -3,7 +3,11 @@
 import pandas as pd
 import pytest
 
-from belib_forecast.station_stats import availability_profiles, reliability, true_states
+from belib_forecast.stats.station_stats import (
+    availability_profiles,
+    reliability,
+    true_states,
+)
 
 DAY = "2026-11-26"  # a Thursday; 10:00 UTC = 11:00 in Paris
 

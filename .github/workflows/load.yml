@@ -30,14 +30,14 @@ jobs:
       - name: Load the last 2 days of events into Postgres
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: uv run --no-dev src/belib_forecast/load_to_db.py data-branch --days 2
+        run: uv run --no-dev belib-load-events data-branch --days 2
 
       - name: Load charger power and connectors (static dataset)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: uv run --no-dev src/belib_forecast/load_static.py
+        run: uv run --no-dev belib-load-static
 
       - name: Compute station reliability and best times
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: uv run --no-dev src/belib_forecast/station_stats.py data-branch
+        run: uv run --no-dev belib-station-stats data-branch

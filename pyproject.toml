@@ -18,7 +18,11 @@ dependencies = [
 ]
 
 [project.scripts]
-belib-forecast = "belib_forecast:main"
+belib-collect = "belib_forecast.ingest.collect:cli"
+belib-load-events = "belib_forecast.ingest.load_events:cli"
+belib-load-static = "belib_forecast.ingest.load_static:main"
+belib-station-stats = "belib_forecast.stats.station_stats:cli"
+belib-train = "belib_forecast.ml.train:cli"
 
 [build-system]
 requires = ["uv_build>=0.13.10,<0.14.0"]

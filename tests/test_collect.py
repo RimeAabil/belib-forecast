@@ -5,7 +5,7 @@ import csv
 import pytest
 import requests
 
-from belib_forecast import collect_once
+from belib_forecast.ingest import collect
 
 
 def read(path):
@@ -15,8 +15,8 @@ def read(path):
 
 def run_collector(monkeypatch, tmp_path, records):
     """Run the collector once with fake API data instead of the real API."""
-    monkeypatch.setattr(collect_once, "fetch_records", lambda: records)
-    collect_once.main(tmp_path)
+    monkeypatch.setattr(collect, "fetch_records", lambda: records)
+    collect.main(tmp_path)
 
 
 def events_written(tmp_path):
@@ -70,8 +70,8 @@ def test_network_error_is_logged_not_raised(monkeypatch, tmp_path):
     def broken():
         raise requests.ConnectionError("Paris API unreachable")
 
-    monkeypatch.setattr(collect_once, "fetch_records", broken)
-    collect_once.main(tmp_path)  # must not crash
+    monkeypatch.setattr(collect, "fetch_records", broken)
+    collect.main(tmp_path)  # must not crash
 
     run = read(tmp_path / "runs.csv")[-1]
     assert "unreachable" in run["error"]
@@ -82,6 +82,6 @@ def test_a_real_bug_is_not_hidden(monkeypatch, tmp_path):
     def buggy():
         raise KeyError("this is a bug in our code, not a network problem")
 
-    monkeypatch.setattr(collect_once, "fetch_records", buggy)
+    monkeypatch.setattr(collect, "fetch_records", buggy)
     with pytest.raises(KeyError):
-        collect_once.main(tmp_path)
+        collect.main(tmp_path)

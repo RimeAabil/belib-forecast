@@ -4,7 +4,7 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 
-from belib_forecast import api
+from belib_forecast.api import main as api
 
 
 @pytest.fixture

@@ -1,7 +1,7 @@
 """Train the arrival model: chance of a free charger in 15, 30 or 60 minutes.
 
 Usage:
-    uv run src/belib_forecast/train.py ~/projects/belib-data
+    uv run belib-train ~/projects/belib-data
 
 What it does, step by step:
 1. builds the training table for 3 arrival times (15, 30, 60 minutes),
@@ -24,11 +24,9 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
-from belib_forecast.features import build_dataset
-from belib_forecast.station_stats import load_data
+from belib_forecast.config import MODELS_DIR, PROJECT
+from belib_forecast.features import build_dataset, load_data
 
-PROJECT = Path(__file__).resolve().parents[2]
-MODELS_DIR = PROJECT / "models"
 HORIZONS = [15, 30, 60]  # arrival times offered to drivers, in minutes
 
 FEATURES = [
@@ -291,7 +289,12 @@ def main(data_dir: Path) -> None:
     print(importance[["feature", "share"]].round(3).to_string(index=False))
 
 
-if __name__ == "__main__":
+def cli() -> None:
+    """Command line: `belib-train data_dir`."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("data_dir", type=Path, help="folder of the `data` branch")
     main(parser.parse_args().data_dir.expanduser())
+
+
+if __name__ == "__main__":
+    cli()

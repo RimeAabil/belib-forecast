@@ -1,25 +1,16 @@
 """Load the Belib' static dataset (power and connectors of each point) into Postgres.
 
 Usage:
-    uv run src/belib_forecast/load_static.py
+    uv run belib-load-static
 
 The static data changes rarely; running this every hour is cheap (about 2,000
 rows) and keeps new chargers up to date. Safe to run any number of times.
 """
 
-import os
-
-import psycopg
 import requests
-from dotenv import load_dotenv
 
-from belib_forecast.load_to_db import SCHEMA_FILE, stage_and_insert
-
-URL = (
-    "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/"
-    "belib-points-de-recharge-pour-vehicules-electriques-donnees-statiques/"
-    "exports/json"
-)
+from belib_forecast.config import STATIC_URL
+from belib_forecast.db import connect, create_tables, stage_and_insert
 
 SPEC_COLUMNS = [
     "id_pdc",
@@ -47,7 +38,7 @@ CONNECTORS = {
 
 
 def fetch_static() -> list[dict]:
-    response = requests.get(URL, timeout=60)
+    response = requests.get(STATIC_URL, timeout=60)
     response.raise_for_status()
     return response.json()
 
@@ -88,12 +79,11 @@ def to_rows(records: list[dict]) -> list[dict]:
 
 
 def main() -> None:
-    load_dotenv()
     rows = to_rows(fetch_static())
 
     updates = ", ".join(f"{c} = EXCLUDED.{c}" for c in SPEC_COLUMNS if c != "id_pdc")
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
-        cur.execute(SCHEMA_FILE.read_text())
+    with connect() as conn, conn.cursor() as cur:
+        create_tables(cur)
         n = stage_and_insert(
             cur,
             "point_specs",

@@ -1,19 +1,33 @@
+"""The web API: live station status, charger details and station statistics.
+
+Run locally:
+    uv run uvicorn belib_forecast.api.main:app --reload
+"""
+
 import os
 import time
 from collections import Counter, defaultdict
-from typing import Literal
 
 import psycopg
 import requests
-from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
 
-from belib_forecast.collect_once import fetch_records
+from belib_forecast.api.schemas import (
+    ArrondissementStats,
+    Connector,
+    HourlyActivity,
+    HourlyAvailability,
+    Point,
+    Spec,
+    Station,
+    StationProfile,
+)
+from belib_forecast.db import database_url
+from belib_forecast.ingest.collect import fetch_records
 
-load_dotenv()  # reads .env locally; in production the platform sets the variables
-DATABASE_URL = os.getenv("DATABASE_URL_POOLED") or os.getenv("DATABASE_URL")
+# Read from .env locally; in production the platform sets the variables
+DATABASE_URL = database_url(pooled=True)
 
 app = FastAPI(title="Belib' Forecast API")
 
@@ -45,64 +59,6 @@ CONNECTOR_NAMES = {
     "has_type3": "Type 3",
     "has_domestic": "Domestic",
 }
-Connector = Literal["Type 2", "CCS", "CHAdeMO", "Type 3", "Domestic"]
-
-
-class Point(BaseModel):
-    id_pdc: str
-    statut: str
-    last_updated: str
-    adresse_station: str | None = None
-    arrondissement: str | None = None
-    lat: float | None = None
-    lon: float | None = None
-
-
-class ArrondissementStats(BaseModel):
-    arrondissement: str
-    free_points: int
-    total_points: int
-
-
-class Spec(BaseModel):
-    power_kw: float | None = None
-    connectors: list[str] = []
-
-
-class Station(BaseModel):
-    adresse: str
-    arrondissement: str | None = None
-    lat: float
-    lon: float
-    total: int
-    available: int
-    occupied: int
-    out_of_service: int
-    max_power_kw: float | None = None  # None: no static info for this station
-    connectors: list[str] = []
-    fast_total: int = 0  # points of 43 kW or more
-    fast_available: int = 0
-    out_of_service_share: float | None = None  # last 7 days; None: no history
-    reliability: Literal["reliable", "sometimes", "often"] | None = None
-
-
-class HourlyAvailability(BaseModel):
-    hour: int
-    p_free: float  # chance of at least one free charger (0 to 1)
-    n_obs: int  # number of 15-minute moments behind this value
-
-
-class StationProfile(BaseModel):
-    adresse: str
-    weekday: list[HourlyAvailability]
-    weekend: list[HourlyAvailability]
-
-
-class HourlyActivity(BaseModel):
-    hour: int
-    avg_arrivals: float
-
-
 # Average number of cars plugging in, per hour of the day (Paris time), at one
 # station. An arrival = a real change to "Occupé (en charge)" (same-status noise
 # is removed with LAG). Averaged over the number of days covered by the collector.

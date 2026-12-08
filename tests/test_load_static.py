@@ -1,6 +1,6 @@
 """Tests for the static-data loader: turning raw records into clean rows."""
 
-from belib_forecast.load_static import as_bool, to_rows
+from belib_forecast.ingest.load_static import as_bool, to_rows
 
 RECORD = {
     "id_pdc_local": "FR*V75*EPX16*40*3*1",

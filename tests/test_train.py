@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from belib_forecast.train import (
+from belib_forecast.ml.train import (
     baseline_history,
     baseline_same_as_now,
     evaluate,

@@ -1,6 +1,6 @@
-"""Tests for the loader helpers that don't need a database."""
+"""Tests for the database helpers that don't need a database."""
 
-from belib_forecast.load_to_db import none_if_empty
+from belib_forecast.db import none_if_empty
 
 
 def test_empty_csv_values_become_null():

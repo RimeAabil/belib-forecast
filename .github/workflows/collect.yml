@@ -1,9 +1,7 @@
 name: Collect Belib' data
 
 on:
-  schedule:
-    - cron: "*/5 * * * *"   # every 5 minutes (UTC)
-  workflow_dispatch:         # adds a "Run workflow" button for manual runs
+  workflow_dispatch:         # triggered every 5 minutes by cron-job.org, or by hand
 
 permissions:
   contents: write            # allows the workflow to push commits
@@ -30,7 +28,7 @@ jobs:
         uses: astral-sh/setup-uv@v6
 
       - name: Collect
-        run: uv run src/belib_forecast/collect_once.py data-branch
+        run: uv run --no-dev belib-collect data-branch
 
       - name: Commit new data
         working-directory: data-branch

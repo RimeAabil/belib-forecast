@@ -1,7 +1,7 @@
 """Station statistics for drivers: reliability and best times to charge.
 
 Usage:
-    uv run src/belib_forecast/station_stats.py ~/projects/belib-data
+    uv run belib-station-stats ~/projects/belib-data
 
 A batch job, run every hour after the data is loaded. It rebuilds the true
 status of every point every 15 minutes from the whole history (the same code as
@@ -16,23 +16,19 @@ The API reads these small tables instead of recomputing everything per request.
 """
 
 import argparse
-import os
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pandas as pd
-import psycopg
-from dotenv import load_dotenv
 
+from belib_forecast.config import BUSY, FREE, TZ
+from belib_forecast.db import connect, create_tables, stage_and_insert
 from belib_forecast.features import (
-    BUSY,
-    FREE,
-    TZ,
     clean_events,
     collection_gaps,
+    load_data,
     point_states,
 )
-from belib_forecast.load_to_db import SCHEMA_FILE, stage_and_insert
 
 FREQ = "15min"
 RELIABILITY_DAYS = 7
@@ -44,19 +40,6 @@ RELIABILITY_COLUMNS = [
     "window_days",
     "computed_at",
 ]
-
-
-def load_data(data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
-    """Read the collector's CSV files: events, points and runs."""
-    events = pd.concat(
-        [pd.read_csv(f) for f in sorted((data_dir / "events").glob("*.csv"))],
-        ignore_index=True,
-    )
-    return (
-        events,
-        pd.read_csv(data_dir / "points.csv"),
-        pd.read_csv(data_dir / "runs.csv"),
-    )
 
 
 def true_states(
@@ -136,8 +119,8 @@ def save(profiles: pd.DataFrame, reliab: pd.DataFrame) -> None:
     def updates(columns):
         return ", ".join(f"{c} = EXCLUDED.{c}" for c in columns)
 
-    with psycopg.connect(os.environ["DATABASE_URL"]) as conn, conn.cursor() as cur:
-        cur.execute(SCHEMA_FILE.read_text())
+    with connect() as conn, conn.cursor() as cur:
+        create_tables(cur)
         n_profiles = stage_and_insert(
             cur,
             "station_profiles",
@@ -159,12 +142,16 @@ def save(profiles: pd.DataFrame, reliab: pd.DataFrame) -> None:
 
 
 def main(data_dir: Path) -> None:
-    load_dotenv()
     states = true_states(*load_data(data_dir))
     save(availability_profiles(states), reliability(states))
 
 
-if __name__ == "__main__":
+def cli() -> None:
+    """Command line: `belib-station-stats data_dir`."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("data_dir", type=Path, help="folder of the `data` branch")
     main(parser.parse_args().data_dir.expanduser())
+
+
+if __name__ == "__main__":
+    cli()

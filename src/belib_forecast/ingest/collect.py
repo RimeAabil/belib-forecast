@@ -1,15 +1,21 @@
+"""Collect the live status of every Belib' point and record what changed.
+
+Usage:
+    uv run belib-collect ~/projects/belib-data
+
+Run every 5 minutes by GitHub Actions on the `data` branch. Only changes are
+stored (events), so the history stays small.
+"""
+
+import argparse
 import csv
-import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
 import requests
 
-URL = (
-    "https://opendata.paris.fr/api/explore/v2.1/catalog/datasets/"
-    "belib-points-de-recharge-pour-vehicules-electriques-disponibilite-temps-reel/"
-    "exports/json"
-)
+from belib_forecast.config import LIVE_URL
+
 EVENT_FIELDS = ["id_pdc", "statut", "last_updated", "first_seen_at"]
 STATE_FIELDS = ["id_pdc", "statut", "last_updated"]
 POINT_FIELDS = [
@@ -24,7 +30,7 @@ RUN_FIELDS = ["run_at", "n_points", "n_new_events", "error"]
 
 
 def fetch_records():
-    response = requests.get(URL, timeout=60)
+    response = requests.get(LIVE_URL, timeout=60)
     response.raise_for_status()
     return response.json()
 
@@ -135,5 +141,14 @@ def main(data_dir):
     print(f"{now_iso}  {len(records)} points, {len(new_events)} new events")
 
 
+def cli() -> None:
+    """Command line: `belib-collect [data_dir]` (default: ./data)."""
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument(
+        "data_dir", type=Path, nargs="?", default=Path("data"), help="data folder"
+    )
+    main(parser.parse_args().data_dir.expanduser())
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1] if len(sys.argv) > 1 else "data"))
+    cli()

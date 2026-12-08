@@ -1,7 +1,6 @@
 """Build the training dataset for the forecast model.
 
-THE BIG PICTURE
----------------
+The big picture:
 The model must answer one question:
     "Will at least one charging point be free at this station in 30 minutes?"
 
@@ -20,11 +19,24 @@ collection_gaps finds the periods when the collector was down, so the rows
 around them can be removed.
 """
 
+from pathlib import Path
+
 import pandas as pd
 
-FREE = "Disponible"
-BUSY = "Occupé (en charge)"
-TZ = "Europe/Paris"
+from belib_forecast.config import BUSY, FREE, TZ
+
+
+def load_data(data_dir: Path) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """Read the collector's CSV files: events, points and runs."""
+    events = pd.concat(
+        [pd.read_csv(f) for f in sorted((data_dir / "events").glob("*.csv"))],
+        ignore_index=True,
+    )
+    return (
+        events,
+        pd.read_csv(data_dir / "points.csv"),
+        pd.read_csv(data_dir / "runs.csv"),
+    )
 
 
 def clean_events(events: pd.DataFrame, points: pd.DataFrame) -> pd.DataFrame:
