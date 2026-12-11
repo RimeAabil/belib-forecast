@@ -5,6 +5,7 @@ import pandas as pd
 import pytest
 
 from belib_forecast.ml.train import (
+    add_station_habits,
     baseline_history,
     baseline_same_as_now,
     evaluate,
@@ -68,3 +69,45 @@ def test_perfect_predictions_get_perfect_scores(df):
     assert overall["brier"] < 1e-6
     assert overall["accuracy"] == 1.0
     assert set(scores["horizon"]) == {"all", "15 min", "60 min"}  # no 30 min rows
+
+
+def test_station_habits_only_use_previous_days():
+    # Station A, weekdays at 18:00 Paris time (17:00 UTC), three days in a row:
+    # free on day 1, full on day 2, free on day 3. Each moment appears for 2 horizons.
+    times = pd.to_datetime(
+        ["2026-12-01T17:00Z", "2026-12-02T17:00Z", "2026-12-03T17:00Z"]
+    ).repeat(2)
+    df = pd.DataFrame(
+        {
+            "adresse_station": "A",
+            "time": times,
+            "horizon_min": [15, 60] * 3,
+            "minute_of_day": 18 * 60,
+            "is_weekend": 0,
+            "n_free": [1, 1, 0, 0, 1, 1],
+        },
+        index=range(100, 106),
+    )
+    out = add_station_habits(df)
+    rate = out["station_free_rate"]
+    assert list(out.index) == list(range(100, 106))  # same rows, same order
+    assert rate.iloc[:2].isna().all()  # day 1: no past
+    assert (rate.iloc[2:4] == 1.0).all()  # day 2 sees only day 1 (free)
+    assert (rate.iloc[4:6] == 0.5).all()  # day 3 sees days 1-2, not itself
+    assert "hour" not in out.columns and "day" not in out.columns
+
+
+def test_station_habits_keep_weekdays_and_weekends_apart():
+    df = pd.DataFrame(
+        {
+            "adresse_station": "A",
+            # Fri 4 Dec (weekday, full), Sat 5 Dec (weekend), at 18:00 Paris
+            "time": pd.to_datetime(["2026-12-04T17:00Z", "2026-12-05T17:00Z"]),
+            "horizon_min": 15,
+            "minute_of_day": 18 * 60,
+            "is_weekend": [0, 1],
+            "n_free": [0, 3],
+        }
+    )
+    out = add_station_habits(df)
+    assert out["station_free_rate"].isna().all()  # Saturday ignores Friday

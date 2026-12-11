@@ -24,7 +24,7 @@ import numpy as np
 import pandas as pd
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
-from belib_forecast.config import MODELS_DIR, PROJECT
+from belib_forecast.config import MODELS_DIR, PROJECT, TZ
 from belib_forecast.features import build_dataset, load_data
 
 HORIZONS = [15, 30, 60]  # arrival times offered to drivers, in minutes
@@ -43,6 +43,7 @@ FEATURES = [
     "day_of_week",
     "is_weekend",
     "arrondissement",
+    "station_free_rate",
 ]
 
 PARAMS = {
@@ -76,6 +77,63 @@ def multi_horizon_dataset(
     df["is_weekend"] = df["is_weekend"].astype(int)
     df["arrondissement"] = df["arrondissement"].astype("category")
     return df
+
+
+HABIT_KEYS = ["adresse_station", "is_weekend", "hour"]
+
+
+def add_station_habits(df: pd.DataFrame) -> pd.DataFrame:
+    """Add `station_free_rate`: the station's usual chance of a free charger,
+    learned only from the days BEFORE each row's day.
+
+    WHAT IT DOES
+        For every station, weekday or weekend, and hour, it counts on each day
+        how many moments had at least one free point. Each row then gets the rate
+        over all the previous days, never its own day or later ones.
+
+    EXAMPLE
+        Row: 12 Rue X, Wednesday 18:15.
+        Weekdays before Wednesday at 18 h: free in 30 of 40 moments -> 0.75.
+        Wednesday itself (and anything after) is not used.
+        On the first day a station is seen, there is no past: the value is empty.
+
+    WHY "PREVIOUS DAYS ONLY"
+        This is exactly what the live app will know: the habits computed from
+        the past. A training row must not get a habit that already contains its
+        own moment and its own answer, or the model learns to trust a number that
+        will be much less accurate in real use.
+
+    WHAT IT RETURNS
+        The same rows, same order and index, with one more column.
+    """
+    # Each station and moment appears once per horizon: count it once
+    moments = df.drop_duplicates(["adresse_station", "time"])
+    moments = moments.assign(
+        hour=moments["minute_of_day"] // 60,
+        day=moments["time"].dt.tz_convert(TZ).dt.date,
+        free=(moments["n_free"] > 0).astype(int),
+    )
+    daily = (
+        moments.groupby([*HABIT_KEYS, "day"], as_index=False)
+        .agg(free=("free", "sum"), n=("free", "size"))
+        .sort_values([*HABIT_KEYS, "day"])
+    )
+    # Running totals per station/day type/hour, minus the current day = the past
+    totals = daily.groupby(HABIT_KEYS)[["free", "n"]].cumsum()
+    past_free = totals["free"] - daily["free"]
+    past_n = totals["n"] - daily["n"]
+    daily["station_free_rate"] = (past_free / past_n).where(past_n > 0)
+
+    out = df.assign(
+        hour=df["minute_of_day"] // 60,
+        day=df["time"].dt.tz_convert(TZ).dt.date,
+    ).merge(
+        daily[[*HABIT_KEYS, "day", "station_free_rate"]],
+        on=[*HABIT_KEYS, "day"],
+        how="left",
+    )
+    out.index = df.index
+    return out.drop(columns=["hour", "day"])
 
 
 def time_split(
@@ -237,6 +295,7 @@ def main(data_dir: Path) -> None:
     started = time.perf_counter()
     print("Building the dataset for 15, 30 and 60 minutes...")
     df = multi_horizon_dataset(*load_data(data_dir))
+    df = add_station_habits(df)  # past days only, so safe before the split
     train, test, cutoff = time_split(df)
     print(f"Train: {len(train):,} rows · Test: {len(test):,} rows · cutoff {cutoff}")
     print(f"  dataset built in {time.perf_counter() - started:.0f} s")
