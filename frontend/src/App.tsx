@@ -28,6 +28,10 @@ type StationProfile = {
   weekend: HourlyAvailability[];
 };
 
+// Arrival time chosen by the driver: 0 = now (live status), else minutes ahead
+type Arrival = 0 | 15 | 30 | 60;
+type StationForecast = { adresse: string; horizon_min: number; p_free: number };
+
 const API_URL = import.meta.env.VITE_API_URL ?? "http://127.0.0.1:8000";
 const REFRESH_MS = 60_000; // 1 minute
 const FAST_KW = 43;
@@ -35,11 +39,32 @@ const CONNECTORS = ["Type 2", "CCS", "CHAdeMO", "Type 3", "Domestic"];
 const NAVY = "#1e3a5f";
 const RED = "#c0392b";
 
+const GREEN = "#16a34a";
+const AMBER = "#d97706";
+const BUSY_RED = "#dc2626";
+const GREY = "#9ca3af";
+
+// Live colours: what the station looks like right now
 function colorFor(s: Station) {
-  if (s.available > 0) return "#16a34a"; // green: at least one free
-  if (s.occupied > 0) return "#dc2626"; // red: all working points busy
-  return "#9ca3af"; // grey: nothing working
+  if (s.available > 0) return GREEN; // at least one free
+  if (s.occupied > 0) return BUSY_RED; // all working points busy
+  return GREY; // nothing working
 }
+
+// Forecast colours: how likely a free charger is when the driver arrives
+function forecastColor(p: number | undefined) {
+  if (p === undefined) return GREY; // no forecast (nothing working)
+  if (p >= 0.8) return GREEN; // very likely
+  if (p >= 0.5) return AMBER; // uncertain
+  return BUSY_RED; // unlikely
+}
+
+const ARRIVALS: { value: Arrival; label: string }[] = [
+  { value: 0, label: "Now" },
+  { value: 15, label: "In 15 min" },
+  { value: 30, label: "In 30 min" },
+  { value: 60, label: "In 1 hour" },
+];
 
 // Profiles change slowly (recomputed hourly): keep each station's result for the visit
 const profileCache = new Map<string, StationProfile>();
@@ -179,6 +204,39 @@ function AvailabilityChart({ adresse }: { adresse: string }) {
   );
 }
 
+function ForecastLine({
+  p,
+  arrival,
+  filtered,
+}: {
+  p: number | undefined;
+  arrival: Arrival;
+  filtered: boolean;
+}) {
+  if (arrival === 0) return null;
+  const when = arrival === 60 ? "1 hour" : `${arrival} min`;
+  if (p === undefined) {
+    return (
+      <div style={{ marginTop: 6, fontSize: 12, color: "#6b7280" }}>
+        No forecast for this station
+      </div>
+    );
+  }
+  return (
+    <div style={{ marginTop: 6, fontSize: 12, color: "#374151" }}>
+      If you arrive in {when}:{" "}
+      <strong style={{ color: forecastColor(p) }}>{Math.round(p * 100)}% chance</strong> of a
+      free charger
+      {filtered && (
+        <>
+          <br />
+          <small style={{ color: "#6b7280" }}>(any charger at this station, filters not applied)</small>
+        </>
+      )}
+    </div>
+  );
+}
+
 function ChargerInfo({ s, fastOnly }: { s: Station; fastOnly: boolean }) {
   if (s.max_power_kw === null) {
     return <small style={{ color: "#6b7280" }}>Charger details unavailable</small>;
@@ -208,6 +266,9 @@ export default function App() {
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [connector, setConnector] = useState(""); // "" = any connector
   const [fastOnly, setFastOnly] = useState(false);
+  const [arrival, setArrival] = useState<Arrival>(0);
+  const [forecasts, setForecasts] = useState<Map<string, number>>(new Map());
+  const [forecastError, setForecastError] = useState<string | null>(null);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -236,6 +297,40 @@ export default function App() {
     return () => clearInterval(id); // filters changed or page closed
   }, [connector, fastOnly]);
 
+  // Forecasts for the chosen arrival time, refreshed every minute
+  useEffect(() => {
+    if (arrival === 0) return; // "Now": the live status is enough
+    const controller = new AbortController();
+
+    const load = () => {
+      fetch(`${API_URL}/forecast?horizon=${arrival}`, { signal: controller.signal })
+        .then((res) => {
+          if (res.status === 503) throw new Error("model not trained yet");
+          if (!res.ok) throw new Error(`API error ${res.status}`);
+          return res.json();
+        })
+        .then((data: StationForecast[]) => {
+          setForecasts(new Map(data.map((f) => [f.adresse, f.p_free])));
+          setForecastError(null);
+        })
+        .catch((e) => {
+          if (e.name !== "AbortError") setForecastError(e.message);
+        });
+    };
+
+    setForecasts(new Map()); // don't show the previous arrival time's numbers
+    load();
+    const id = setInterval(load, REFRESH_MS);
+    return () => {
+      clearInterval(id);
+      controller.abort();
+    };
+  }, [arrival]);
+
+  const showForecast = arrival !== 0 && forecastError === null;
+  const filtered = connector !== "" || fastOnly;
+  const likely = stations.filter((s) => (forecasts.get(s.adresse) ?? 0) >= 0.8).length;
+
   const available = stations.reduce((n, s) => n + s.available, 0);
   const total = stations.reduce((n, s) => n + s.total, 0);
   const pointsLabel = fastOnly ? "fast points" : "points";
@@ -257,10 +352,46 @@ export default function App() {
             ? "Loading…"
             : error
               ? `Error: ${error}`
-              : `${available} / ${total} ${pointsLabel} available in ${stations.length} stations`}
+              : showForecast
+                ? `${likely} of ${stations.length} stations very likely to have a free charger when you arrive`
+                : `${available} / ${total} ${pointsLabel} available in ${stations.length} stations`}
           {updatedAt && (
             <small style={{ marginLeft: 12, color: "#6b7280" }}>
               updated {updatedAt.toLocaleTimeString("fr-FR")}
+            </small>
+          )}
+        </div>
+
+        <div style={{ fontSize: 14 }}>
+          Arriving:{" "}
+          {ARRIVALS.map(({ value, label }) => (
+            <button
+              key={value}
+              onClick={() => setArrival(value)}
+              style={{
+                fontSize: 13,
+                padding: "2px 10px",
+                marginRight: 4,
+                border: `1px solid ${NAVY}`,
+                borderRadius: 4,
+                background: arrival === value ? NAVY : "white",
+                color: arrival === value ? "white" : NAVY,
+                cursor: "pointer",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          {arrival !== 0 && forecastError && (
+            <small style={{ marginLeft: 8, color: RED }}>
+              Forecasts unavailable ({forecastError}), showing live status
+            </small>
+          )}
+          {showForecast && (
+            <small style={{ marginLeft: 8, color: "#6b7280" }}>
+              <span style={{ color: GREEN }}>●</span> 80%+{" "}
+              <span style={{ color: AMBER }}>●</span> 50–80%{" "}
+              <span style={{ color: BUSY_RED }}>●</span> under 50%
             </small>
           )}
         </div>
@@ -297,7 +428,10 @@ export default function App() {
             key={s.adresse}
             center={[s.lat, s.lon]}
             radius={4 + 2 * Math.sqrt(s.total)}
-            pathOptions={{ color: colorFor(s), fillOpacity: 0.8 }}
+            pathOptions={{
+              color: showForecast ? forecastColor(forecasts.get(s.adresse)) : colorFor(s),
+              fillOpacity: 0.8,
+            }}
           >
             <Popup minWidth={260}>
               <strong>{s.adresse}</strong>
@@ -307,6 +441,9 @@ export default function App() {
               <small>
                 {s.occupied} charging · {s.out_of_service} out of service
               </small>
+              {showForecast && (
+                <ForecastLine p={forecasts.get(s.adresse)} arrival={arrival} filtered={filtered} />
+              )}
               <ChargerInfo s={s} fastOnly={fastOnly} />
               <ReliabilityBadge s={s} />
               <AvailabilityChart adresse={s.adresse} />
