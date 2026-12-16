@@ -1,11 +1,15 @@
 """Tests for the station statistics: best times to charge and reliability."""
 
+from datetime import date
+
 import pandas as pd
 import pytest
 
 from belib_forecast.stats.station_stats import (
     availability_profiles,
+    last_changes,
     reliability,
+    station_habits,
     true_states,
 )
 
@@ -73,3 +77,40 @@ def test_reliability_is_the_share_of_time_out_of_service(events, points, runs):
     result = reliability(true_states(events, points, runs)).set_index("adresse_station")
     assert result.loc["Station A", "out_of_service_share"] == 0.0
     assert result.loc["Station B", "out_of_service_share"] == 1.0
+
+
+def test_habits_count_only_the_days_before_today():
+    # Station A at 18:00 Paris (17:00 UTC), weekdays: free Tue, full Wed, free Thu
+    moments = pd.DataFrame(
+        {
+            "adresse_station": "Station A",
+            "time": pd.to_datetime(
+                ["2026-12-01T17:00Z", "2026-12-02T17:00Z", "2026-12-03T17:00Z"]
+            ),
+            "minute_of_day": 18 * 60,
+            "is_weekend": False,
+            "n_free": [2, 0, 1],
+        }
+    )
+    habits = station_habits(moments, today=date(2026, 12, 3))  # Thursday
+    row = habits.iloc[0]
+    assert len(habits) == 1
+    assert row["station_free_rate"] == 0.5  # Tue and Wed only, not Thursday
+    assert row["n_obs"] == 2
+    assert row["is_weekend"] == 0
+
+
+def test_last_change_ignores_updates_that_change_nothing(points):
+    events = pd.DataFrame(
+        [
+            # Busy since 20:00; the nightly update at 03:35 changes nothing
+            ("p1", "Occupé (en charge)", "2026-11-25T20:00:00+00:00"),
+            ("p1", "Occupé (en charge)", "2026-11-26T03:35:00+00:00"),
+            ("p2", "Disponible", "2026-11-26T08:00:00+00:00"),
+        ],
+        columns=["id_pdc", "statut", "last_updated"],
+    ).assign(first_seen_at=lambda d: d["last_updated"])
+    changes = last_changes(events, points).set_index("id_pdc")
+    assert changes.loc["p1", "since"] == pd.Timestamp("2026-11-25T20:00Z")
+    assert changes.loc["p1", "statut"] == "Occupé (en charge)"
+    assert changes.loc["p2", "statut"] == "Disponible"

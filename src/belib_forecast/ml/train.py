@@ -25,7 +25,12 @@ import pandas as pd
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
 from belib_forecast.config import MODELS_DIR, PROJECT, TZ
-from belib_forecast.features import build_dataset, load_data
+from belib_forecast.features import (
+    HABIT_KEYS,
+    build_dataset,
+    daily_free_counts,
+    load_data,
+)
 
 HORIZONS = [15, 30, 60]  # arrival times offered to drivers, in minutes
 
@@ -79,9 +84,6 @@ def multi_horizon_dataset(
     return df
 
 
-HABIT_KEYS = ["adresse_station", "is_weekend", "hour"]
-
-
 def add_station_habits(df: pd.DataFrame) -> pd.DataFrame:
     """Add `station_free_rate`: the station's usual chance of a free charger,
     learned only from the days BEFORE each row's day.
@@ -106,18 +108,7 @@ def add_station_habits(df: pd.DataFrame) -> pd.DataFrame:
     WHAT IT RETURNS
         The same rows, same order and index, with one more column.
     """
-    # Each station and moment appears once per horizon: count it once
-    moments = df.drop_duplicates(["adresse_station", "time"])
-    moments = moments.assign(
-        hour=moments["minute_of_day"] // 60,
-        day=moments["time"].dt.tz_convert(TZ).dt.date,
-        free=(moments["n_free"] > 0).astype(int),
-    )
-    daily = (
-        moments.groupby([*HABIT_KEYS, "day"], as_index=False)
-        .agg(free=("free", "sum"), n=("free", "size"))
-        .sort_values([*HABIT_KEYS, "day"])
-    )
+    daily = daily_free_counts(df)
     # Running totals per station/day type/hour, minus the current day = the past
     totals = daily.groupby(HABIT_KEYS)[["free", "n"]].cumsum()
     past_free = totals["free"] - daily["free"]

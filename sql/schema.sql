@@ -56,6 +56,26 @@ CREATE TABLE IF NOT EXISTS station_profiles (
     PRIMARY KEY (adresse_station, day_type, hour)
 );
 
+-- Inputs for live forecasts (step 19), refreshed every hour by belib-station-stats
+
+-- Each station's usual chance of a free charger, from the days BEFORE today
+-- (same definition as the model's station_free_rate feature)
+CREATE TABLE IF NOT EXISTS station_habits (
+    adresse_station   TEXT    NOT NULL,
+    is_weekend        INTEGER NOT NULL,  -- 0 or 1
+    hour              INTEGER NOT NULL,  -- 0 to 23, Paris time
+    station_free_rate DOUBLE PRECISION,
+    n_obs             INTEGER,           -- number of 15-minute moments counted
+    PRIMARY KEY (adresse_station, is_weekend, hour)
+);
+
+-- Each point's status and when it REALLY started (noise updates ignored)
+CREATE TABLE IF NOT EXISTS point_last_change (
+    id_pdc TEXT PRIMARY KEY,
+    statut TEXT,
+    since  TIMESTAMPTZ
+);
+
 -- Share of charger-time out of service over the last days, per station
 CREATE TABLE IF NOT EXISTS station_reliability (
     adresse_station      TEXT PRIMARY KEY,

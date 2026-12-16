@@ -177,6 +177,42 @@ def station_features(states: pd.DataFrame, points: pd.DataFrame) -> pd.DataFrame
     return df
 
 
+HABIT_KEYS = ["adresse_station", "is_weekend", "hour"]
+
+
+def daily_free_counts(moments: pd.DataFrame) -> pd.DataFrame:
+    """Count, for each station, day type, hour and day, how many moments had at
+    least one free point, out of how many moments.
+
+    WHAT IT IS FOR
+    The station habits feature ("how often is this station free at this hour?")
+    is built from these counts, both for training and for live forecasts.
+    Sharing this one function guarantees the two are computed the same way.
+
+    EXAMPLE
+        Station A, weekday, 18 h, Tuesday 1 Dec: free at 18:00, 18:15, 18:30,
+        full at 18:45  ->  free=3, n=4
+
+    WHAT IT RETURNS
+    One row per (adresse_station, is_weekend, hour, day) with `free` and `n`.
+    `moments` needs adresse_station, time, minute_of_day, is_weekend, n_free;
+    a moment that appears several times (once per horizon) is counted once.
+    """
+    m = moments.drop_duplicates(["adresse_station", "time"])
+    m = m.assign(
+        hour=m["minute_of_day"] // 60,
+        day=m["time"].dt.tz_convert(TZ).dt.date,
+        is_weekend=m["is_weekend"].astype(int),
+        free=(m["n_free"] > 0).astype(int),
+    )
+    return (
+        m.groupby([*HABIT_KEYS, "day"], as_index=False)
+        .agg(free=("free", "sum"), n=("free", "size"))
+        .sort_values([*HABIT_KEYS, "day"])
+        .reset_index(drop=True)
+    )
+
+
 def collection_gaps(runs: pd.DataFrame, max_gap: str = "15min") -> pd.DataFrame:
     """Find the periods when the collector was not running.
 
