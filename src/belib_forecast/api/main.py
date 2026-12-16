@@ -7,7 +7,9 @@ Run locally:
 import os
 import time
 from collections import Counter, defaultdict
+from datetime import UTC, datetime
 
+import pandas as pd
 import psycopg
 import requests
 from fastapi import FastAPI, HTTPException
@@ -21,10 +23,12 @@ from belib_forecast.api.schemas import (
     Point,
     Spec,
     Station,
+    StationForecast,
     StationProfile,
 )
 from belib_forecast.db import database_url
 from belib_forecast.ingest.collect import fetch_records
+from belib_forecast.ml.predict import live_features, load_model, predict
 
 # Read from .env locally; in production the platform sets the variables
 DATABASE_URL = database_url(pooled=True)
@@ -48,6 +52,9 @@ _cache = {"fetched_at": 0.0, "points": []}
 
 DB_CACHE_SECONDS = 3600  # specs and station stats change slowly: refresh hourly
 _db_caches: dict[str, dict] = {}
+
+_model: dict = {"loaded": False, "value": None}  # loaded once, on first use
+FORECAST_HORIZONS = (15, 30, 60)  # minutes, as in training
 
 FAST_KW = 43  # 43 and 50 kW points: fast DC charging
 
@@ -180,6 +187,45 @@ def matches(spec: Spec | None, min_power: float | None, connector: str | None) -
     if min_power is not None and (spec.power_kw or 0) < min_power:
         return False
     return connector is None or connector in spec.connectors
+
+
+def get_model():
+    """The trained model and its description, loaded once (None if missing)."""
+    if not _model["loaded"]:
+        _model["value"] = load_model()
+        _model["loaded"] = True
+    return _model["value"]
+
+
+def get_last_changes() -> pd.DataFrame:
+    """Each point's status and when it really started (hourly table)."""
+    rows = cached_rows(
+        "last_changes", "SELECT id_pdc, statut, since FROM point_last_change"
+    )
+    return pd.DataFrame(rows or [], columns=["id_pdc", "statut", "since"])
+
+
+def get_habits() -> pd.DataFrame:
+    """Each station's usual chance of a free charger, by day type and hour."""
+    rows = cached_rows(
+        "habits",
+        "SELECT adresse_station, is_weekend, hour, station_free_rate "
+        "FROM station_habits",
+    )
+    return pd.DataFrame(
+        rows or [],
+        columns=["adresse_station", "is_weekend", "hour", "station_free_rate"],
+    )
+
+
+def live_points_frame() -> pd.DataFrame:
+    """The live points that have a location, as a table for the forecast code."""
+    located = [
+        p.model_dump()
+        for p in get_points()
+        if p.adresse_station and p.lat is not None and p.lon is not None
+    ]
+    return pd.DataFrame(located)
 
 
 @app.get("/health")
@@ -316,3 +362,29 @@ def station_profile(adresse: str):
             HourlyAvailability(hour=hour, p_free=round(p_free, 3), n_obs=n_obs)
         )
     return StationProfile(adresse=adresse, **by_type)
+
+
+@app.get("/forecast", response_model=list[StationForecast])
+def forecast(horizon: int = 30):
+    """Chance of a free charger at each station in `horizon` minutes.
+
+    Works without the database too (then without station habits and with
+    less precise charging times), as long as a model has been trained.
+    """
+    if horizon not in FORECAST_HORIZONS:
+        raise HTTPException(
+            status_code=422, detail=f"horizon must be one of {FORECAST_HORIZONS}"
+        )
+    loaded = get_model()
+    if loaded is None:
+        raise HTTPException(status_code=503, detail="Forecast model not available")
+    model, info = loaded
+
+    feats = live_features(
+        live_points_frame(), get_last_changes(), get_habits(), datetime.now(UTC)
+    )
+    p_free = predict(model, info, feats, horizon)
+    return [
+        StationForecast(adresse=adresse, horizon_min=horizon, p_free=round(p, 3))
+        for adresse, p in sorted(p_free.items())
+    ]

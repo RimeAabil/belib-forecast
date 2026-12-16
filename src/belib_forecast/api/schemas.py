@@ -64,3 +64,11 @@ class StationProfile(BaseModel):
 class HourlyActivity(BaseModel):
     hour: int
     avg_arrivals: float
+
+
+class StationForecast(BaseModel):
+    """Chance of finding a free charger at a station when the driver arrives."""
+
+    adresse: str
+    horizon_min: int  # minutes from now: 15, 30 or 60
+    p_free: float  # between 0 and 1

@@ -1,5 +1,6 @@
 """Tests for the API, with the Paris API replaced by fake data."""
 
+import pandas as pd
 import pytest
 import requests
 from fastapi.testclient import TestClient
@@ -149,3 +150,45 @@ def test_profile_without_database_returns_503(client, monkeypatch):
     monkeypatch.setattr(api, "DATABASE_URL", None)
     response = client.get("/stations/profile", params={"adresse": "anything"})
     assert response.status_code == 503
+
+
+@pytest.fixture
+def forecast_client(client, monkeypatch):
+    """The API client, with no database tables (empty) for forecasts."""
+    monkeypatch.setattr(
+        api,
+        "get_last_changes",
+        lambda: pd.DataFrame(columns=["id_pdc", "statut", "since"]),
+    )
+    monkeypatch.setattr(
+        api,
+        "get_habits",
+        lambda: pd.DataFrame(
+            columns=["adresse_station", "is_weekend", "hour", "station_free_rate"]
+        ),
+    )
+    return client
+
+
+def test_forecast_without_a_trained_model_returns_503(forecast_client, monkeypatch):
+    monkeypatch.setattr(api, "get_model", lambda: None)
+    assert forecast_client.get("/forecast").status_code == 503
+
+
+def test_forecast_gives_one_probability_per_station(forecast_client, monkeypatch):
+    class FakeModel:
+        def predict(self, x):
+            return [0.8] * len(x)
+
+    info = {"features": ["n_free"], "categories": {"arrondissement": []}}
+    monkeypatch.setattr(api, "get_model", lambda: (FakeModel(), info))
+
+    response = forecast_client.get("/forecast", params={"horizon": 60})
+    assert response.status_code == 200
+    assert response.json() == [
+        {"adresse": "1 Rue Test 75008 Paris", "horizon_min": 60, "p_free": 0.8}
+    ]
+
+
+def test_forecast_rejects_other_horizons(forecast_client):
+    assert forecast_client.get("/forecast", params={"horizon": 45}).status_code == 422
