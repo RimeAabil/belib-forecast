@@ -191,6 +191,25 @@ def train_model(train: pd.DataFrame) -> lgb.LGBMClassifier:
     return model
 
 
+def train_final_model(df: pd.DataFrame, n_trees: int) -> lgb.LGBMClassifier:
+    """The production model: the same method, trained on ALL the data.
+
+    WHY
+        The evaluation model learned from the first 70% of the days only, so it
+        has never seen the most recent ones. Once the evaluation has shown that
+        the method works, the same method is trained again on everything, and
+        that model is the one the API uses.
+
+    THE NUMBER OF TREES
+        With all the data used for training, there is no validation period left
+        for early stopping, so the number of trees found during the evaluation
+        is reused.
+    """
+    model = lgb.LGBMClassifier(**{**PARAMS, "n_estimators": n_trees})
+    model.fit(df[FEATURES], df["target"])
+    return model
+
+
 # 4. Evaluation
 def evaluate(df: pd.DataFrame, p: np.ndarray, name: str) -> pd.DataFrame:
     """Scores for one set of predictions, overall and per horizon.
@@ -257,6 +276,8 @@ def log_to_mlflow(info: dict, results: pd.DataFrame, importance: pd.DataFrame) -
                 "train_rows": info["train_rows"],
                 "test_rows": info["test_rows"],
                 "cutoff": info["cutoff"],
+                "final_rows": info["final_rows"],
+                "data_until": info["data_until"],
             }
         )
         for r in results.itertuples():
@@ -318,21 +339,42 @@ def main(data_dir: Path) -> None:
         .assign(share=lambda d: d["gain"] / d["gain"].sum())
     )
 
+    n_trees = int(model.best_iteration_ or PARAMS["n_estimators"])
+    print(f"Training the production model on all {len(df):,} rows ({n_trees} trees)...")
+    step = time.perf_counter()
+    final = train_final_model(df, n_trees)
+    print(f"  trained in {time.perf_counter() - step:.0f} s")
+
+    lgbm_all = results[
+        (results["predictor"] == "lightgbm") & (results["horizon"] == "all")
+    ].iloc[0]
     info = {
         "trained_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "features": FEATURES,
         "horizons": HORIZONS,
         "categories": {"arrondissement": list(df["arrondissement"].cat.categories)},
-        "best_iteration": int(model.best_iteration_ or PARAMS["n_estimators"]),
+        "best_iteration": n_trees,
         "train_rows": len(train),
         "test_rows": len(test),
         "cutoff": str(cutoff),
+        # The saved model is the production one, trained on everything
+        "trained_on": "all data",
+        "final_rows": len(df),
+        "data_until": str(df["time"].max()),
+        # How good the method is: scores of the evaluation model on unseen days
+        "evaluation": {
+            "test_from": str(cutoff),
+            "test_until": str(test["time"].max()),
+            "brier": round(float(lgbm_all["brier"]), 4),
+            "auc_full_now": round(float(lgbm_all["auc_full_now"]), 4),
+            "auc_free_now": round(float(lgbm_all["auc_free_now"]), 4),
+        },
     }
-    save_model(model, info)
+    save_model(final, info)
     log_to_mlflow(info, results, importance)
 
     pd.set_option("display.width", 140)
-    print("\nScores on the test period")
+    print("\nScores of the evaluation model on the test period")
     print("(brier, log_loss: lower is better · accuracy, AUC: higher is better)")
     print(results.round(4).to_string(index=False))
     print("\nFeature importance (share of total gain):")

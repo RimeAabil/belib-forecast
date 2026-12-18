@@ -10,6 +10,7 @@ from belib_forecast.ml.train import (
     baseline_same_as_now,
     evaluate,
     time_split,
+    train_final_model,
 )
 
 
@@ -111,3 +112,14 @@ def test_station_habits_keep_weekdays_and_weekends_apart():
     )
     out = add_station_habits(df)
     assert out["station_free_rate"].isna().all()  # Saturday ignores Friday
+
+
+def test_final_model_uses_all_rows_and_the_given_number_of_trees(df, monkeypatch):
+    import belib_forecast.ml.train as train_module
+
+    monkeypatch.setattr(train_module, "FEATURES", ["n_free", "minute_of_day"])
+    model = train_final_model(df, n_trees=7)
+    assert model.get_params()["n_estimators"] == 7  # no early stopping
+    assert model.n_features_in_ == 2
+    p = model.predict_proba(df[["n_free", "minute_of_day"]])[:, 1]
+    assert ((p >= 0) & (p <= 1)).all()
