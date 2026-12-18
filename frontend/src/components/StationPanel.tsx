@@ -1,8 +1,8 @@
 // Details of the selected station: prediction, live status, chargers, reliability, best times.
 import { ARRIVALS, arrivalText, type Arrival, type Station } from "../lib/api";
-import { RELIABILITY, TONE_COLOR, forecastTone, forecastWords, liveTone, pct } from "../lib/status";
+import { RELIABILITY, TONE_COLOR, forecastTone, forecastWords, pct } from "../lib/status";
 import AvailabilityChart from "./AvailabilityChart";
-import { AlertIcon, BoltIcon, CloseIcon, PlugIcon, ShieldIcon } from "./Icons";
+import { CloseIcon, ShieldIcon } from "./Icons";
 
 type Props = {
   station: Station;
@@ -25,10 +25,15 @@ export default function StationPanel(p: Props) {
     <aside className="panel" aria-label="Station details">
       <div className="panel__head">
         <div>
-          {s.arrondissement && <span className="eyebrow">{s.arrondissement}</span>}
+          {s.arrondissement && <span className="panel__place">{s.arrondissement}</span>}
           <h2 className="panel__title">{s.adresse}</h2>
         </div>
-        <button className="icon-button" onClick={p.onClose} aria-label="Close station details">
+        <button
+          type="button"
+          className="icon-button"
+          onClick={p.onClose}
+          aria-label="Close station details"
+        >
           <CloseIcon size={18} />
         </button>
       </div>
@@ -39,7 +44,7 @@ export default function StationPanel(p: Props) {
         <section className="panel__section">
           <div className="section-head">
             <h3>Right now</h3>
-            <span className="chip chip--live">Live</span>
+            <span className="section-head__note">Live</span>
           </div>
           <PointsBar s={s} points={points} />
         </section>
@@ -52,25 +57,19 @@ export default function StationPanel(p: Props) {
             <p className="muted">Charger details unavailable for this station.</p>
           ) : (
             <>
-              <div className="facts">
+              <dl className="facts">
                 <div className="fact">
-                  <BoltIcon size={16} />
-                  <div>
-                    <div className="fact__value num">{s.max_power_kw} kW</div>
-                    <div className="fact__label">Maximum power</div>
-                  </div>
+                  <dt>Maximum power</dt>
+                  <dd className="num">{s.max_power_kw} kW</dd>
                 </div>
                 <div className="fact">
-                  <PlugIcon size={16} />
-                  <div>
-                    <div className="fact__value num">
-                      {s.fast_total > 0 ? `${s.fast_available} / ${s.fast_total}` : "None"}
-                    </div>
-                    <div className="fact__label">Fast chargers free</div>
-                  </div>
+                  <dt>Fast chargers free</dt>
+                  <dd className="num">
+                    {s.fast_total > 0 ? `${s.fast_available} / ${s.fast_total}` : "None"}
+                  </dd>
                 </div>
-              </div>
-              <div className="badges">
+              </dl>
+              <div className="badges" aria-label="Connectors">
                 {s.connectors.map((c) => (
                   <span key={c} className={`badge ${c === p.connector ? "badge--match" : ""}`}>
                     {c}
@@ -98,22 +97,27 @@ export default function StationPanel(p: Props) {
 
 function Hero(p: Props) {
   const s = p.station;
+  const question = `If you arrive in ${arrivalText(p.arrival)}`;
 
   if (p.arrival === 0) {
-    const tone = liveTone(s);
     return (
-      <section className="hero">
-        <div className="hero__kicker">
-          <span className="chip chip--live">Live</span> Available now
-        </div>
-        <div className="hero__value num" style={{ color: TONE_COLOR[tone] }}>
-          {s.available}
-          <span className="hero__unit"> / {s.total} free</span>
+      <section className="hero" aria-label="Available now">
+        <div className="hero__question">Available now</div>
+        <div className="hero__row">
+          <div className="hero__value num">
+            {s.available}
+            <span className="hero__unit"> of {s.total} free</span>
+          </div>
         </div>
         <div className="hero__ahead">
-          <span>See the prediction for</span>
+          <span>Arriving later? See the prediction for</span>
           {ARRIVALS.filter((a) => a.value !== 0).map((a) => (
-            <button key={a.value} className="link-button" onClick={() => p.onArrival(a.value)}>
+            <button
+              key={a.value}
+              type="button"
+              className="link-button"
+              onClick={() => p.onArrival(a.value)}
+            >
               {a.short}
             </button>
           ))}
@@ -124,12 +128,11 @@ function Hero(p: Props) {
 
   if (p.forecastError) {
     return (
-      <section className="hero hero--muted">
-        <div className="hero__kicker">
-          <AlertIcon size={15} /> Prediction unavailable
-        </div>
+      <section className="hero">
+        <div className="hero__question">{question}</div>
         <p className="muted">
-          {p.forecastError}. The map shows live availability in the meantime.
+          The prediction is unavailable ({p.forecastError}). The map shows live availability
+          in the meantime.
         </p>
       </section>
     );
@@ -138,10 +141,7 @@ function Hero(p: Props) {
   if (!p.forecastReady) {
     return (
       <section className="hero">
-        <div className="hero__kicker">
-          <span className="chip chip--predicted">Prediction</span> If you arrive in{" "}
-          {arrivalText(p.arrival)}
-        </div>
+        <div className="hero__question">{question}</div>
         <div className="skeleton skeleton--hero" />
       </section>
     );
@@ -149,11 +149,8 @@ function Hero(p: Props) {
 
   if (p.pFree === undefined) {
     return (
-      <section className="hero hero--muted">
-        <div className="hero__kicker">
-          <span className="chip chip--predicted">Prediction</span> If you arrive in{" "}
-          {arrivalText(p.arrival)}
-        </div>
+      <section className="hero">
+        <div className="hero__question">{question}</div>
         <p className="muted">No prediction: no charger is working at this station.</p>
       </section>
     );
@@ -161,24 +158,24 @@ function Hero(p: Props) {
 
   const tone = forecastTone(p.pFree);
   return (
-    <section className="hero">
-      <div className="hero__kicker">
-        <span className="chip chip--predicted">Prediction</span> If you arrive in{" "}
-        {arrivalText(p.arrival)}
-      </div>
+    <section className="hero" aria-label="Prediction">
+      <div className="hero__question">{question}</div>
       <div className="hero__row">
-        <div className="hero__value num" style={{ color: TONE_COLOR[tone] }} key={`${p.arrival}`}>
+        <div className="hero__value num" key={p.arrival}>
           {pct(p.pFree)}
         </div>
         <div className="hero__words">
-          <strong>{forecastWords(p.pFree)}</strong>
+          <span className="hero__level">
+            <span className={`swatch-dot tone-${tone}`} aria-hidden="true" />
+            {forecastWords(p.pFree)}
+          </span>
           <span>chance of a free charger</span>
         </div>
       </div>
       <div className="meter meter--hero" aria-hidden="true">
         <div
           className="meter__fill"
-          style={{ width: pct(p.pFree), background: TONE_COLOR[tone] }}
+          style={{ transform: `scaleX(${p.pFree})`, background: TONE_COLOR[tone] }}
         />
       </div>
     </section>
@@ -209,7 +206,7 @@ function PointsBar({ s, points }: { s: Station; points: string }) {
       <div className="stack-legend">
         {parts.map((part) => (
           <div key={part.key} className="stack-legend__item">
-            <span className={`swatch swatch--${part.key}`} />
+            <span className={`swatch swatch--${part.key}`} aria-hidden="true" />
             <span className="stack-legend__n num">{part.n}</span>
             {part.label}
           </div>
@@ -229,14 +226,15 @@ function Reliability({ s }: { s: Station }) {
     <section className="panel__section">
       <div className="section-head">
         <h3>Reliability</h3>
+        <span className="section-head__note">Last 7 days</span>
       </div>
-      <div className={`reliability tone-text-${tone}`}>
+      <div className={`reliability tone-panel-${tone}`}>
         <ShieldIcon size={18} />
         <div>
           <strong>{label}</strong>
-          <div className="muted">
-            Out of service <span className="num">{pct(s.out_of_service_share)}</span> of the time over the last 7 days
-          </div>
+          <span className="muted">
+            Out of service <span className="num">{pct(s.out_of_service_share)}</span> of the time
+          </span>
         </div>
       </div>
     </section>

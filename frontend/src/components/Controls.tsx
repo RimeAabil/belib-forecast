@@ -15,18 +15,44 @@ type Props = {
   updating: boolean; // stations reloading after a filter change
 };
 
+function ModeText(p: Props) {
+  if (p.arrival === 0) {
+    return (
+      <span className="mode">
+        Showing <strong>live availability</strong>
+      </span>
+    );
+  }
+  if (p.forecastError) {
+    return (
+      <span className="mode mode--error">
+        <strong>Prediction unavailable</strong>, showing live availability
+      </span>
+    );
+  }
+  if (p.forecastLoading && !p.forecastUpdatedAt) {
+    return <span className="mode">Loading the prediction</span>;
+  }
+  return (
+    <span className="mode">
+      Showing the <strong>prediction</strong>, updated{" "}
+      <span className="num">{formatTime(p.forecastUpdatedAt)}</span>
+    </span>
+  );
+}
+
 export default function Controls(p: Props) {
-  const predicted = p.arrival !== 0;
   return (
     <section className="controls" aria-label="Arrival time and filters">
       <div className="controls__group">
-        <span className="controls__label">
+        <span className="controls__label" id="arrival-label">
           <ClockIcon size={15} /> Arriving
         </span>
-        <div className="segmented" role="radiogroup" aria-label="Arrival time">
+        <div className="segmented" role="radiogroup" aria-labelledby="arrival-label">
           {ARRIVALS.map(({ value, label }) => (
             <button
               key={value}
+              type="button"
               role="radio"
               aria-checked={p.arrival === value}
               className={`segmented__option ${p.arrival === value ? "is-active" : ""}`}
@@ -36,15 +62,7 @@ export default function Controls(p: Props) {
             </button>
           ))}
         </div>
-        <span className={`mode ${predicted ? "mode--predicted" : "mode--live"}`}>
-          {predicted
-            ? p.forecastError
-              ? "Prediction unavailable · showing live"
-              : p.forecastLoading && !p.forecastUpdatedAt
-                ? "Loading prediction…"
-                : `Prediction · ${formatTime(p.forecastUpdatedAt)}`
-            : "Live availability"}
-        </span>
+        <ModeText {...p} />
       </div>
 
       <div className="controls__group controls__filters">
@@ -56,8 +74,12 @@ export default function Controls(p: Props) {
           )}
         </span>
         <label className="select">
-          <span className="select__label">Connector</span>
-          <select value={p.connector} onChange={(e) => p.onConnector(e.target.value)}>
+          Connector
+          <select
+            name="connector"
+            value={p.connector}
+            onChange={(e) => p.onConnector(e.target.value)}
+          >
             <option value="">Any</option>
             {CONNECTORS.map((c) => (
               <option key={c} value={c}>
@@ -69,13 +91,14 @@ export default function Controls(p: Props) {
         <label className="toggle">
           <input
             type="checkbox"
+            name="fast-only"
             checked={p.fastOnly}
             onChange={(e) => p.onFastOnly(e.target.checked)}
           />
           <span className="toggle__track" aria-hidden="true">
             <span className="toggle__thumb" />
           </span>
-          Fast only ({FAST_KW} kW+)
+          Fast only ({FAST_KW} kW and up)
         </label>
       </div>
     </section>
@@ -85,22 +108,24 @@ export default function Controls(p: Props) {
 export function Legend({ predicted }: { predicted: boolean }) {
   const items = predicted
     ? [
-        ["green", "80%+ likely free"],
-        ["amber", "50–80%"],
+        ["green", "80% or more"],
+        ["amber", "50 to 80%"],
         ["red", "Under 50%"],
         ["grey", "No prediction"],
       ]
     : [
-        ["green", "Free charger now"],
-        ["red", "All busy"],
+        ["green", "A charger is free"],
+        ["red", "All chargers busy"],
         ["grey", "Out of service"],
       ];
   return (
     <div className="legend" aria-label="Map legend">
-      <div className="legend__title">{predicted ? "Chance on arrival" : "Live status"}</div>
+      <div className="legend__title">
+        {predicted ? "Chance of a free charger" : "Live status"}
+      </div>
       {items.map(([tone, text]) => (
         <div key={tone} className="legend__item">
-          <span className={`legend__dot tone-${tone}`} />
+          <span className={`swatch-dot tone-${tone}`} aria-hidden="true" />
           {text}
         </div>
       ))}

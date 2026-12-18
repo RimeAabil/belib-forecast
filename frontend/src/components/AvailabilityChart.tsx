@@ -45,6 +45,7 @@ export default function AvailabilityChart({ adresse }: { adresse: string }) {
           {(["weekday", "weekend"] as DayType[]).map((t) => (
             <button
               key={t}
+              type="button"
               role="tab"
               aria-selected={dayType === t}
               className={`segmented__option ${dayType === t ? "is-active" : ""}`}
@@ -121,21 +122,29 @@ function ChartBody({
         ))}
       </div>
 
-      <div className="insights">
+      <dl className="insights">
         <div className="insight">
-          <span className="insight__label">Best time</span>
-          <span className="insight__value num">{String(best.hour).padStart(2, "0")}:00</span>
-          <span className="insight__detail"><span className="num">{pct(best.p_free)}</span> chance of a free charger</span>
+          <dt>Best time</dt>
+          <dd>
+            <span className="insight__value num">{String(best.hour).padStart(2, "0")}:00</span>
+            <span className="insight__detail">
+              <span className="num">{pct(best.p_free)}</span> chance of a free charger
+            </span>
+          </dd>
         </div>
         <div className="insight">
-          <span className="insight__label">Busiest time</span>
-          <span className="insight__value num">{String(worst.hour).padStart(2, "0")}:00</span>
-          <span className="insight__detail"><span className="num">{pct(worst.p_free)}</span> chance of a free charger</span>
+          <dt>Busiest time</dt>
+          <dd>
+            <span className="insight__value num">{String(worst.hour).padStart(2, "0")}:00</span>
+            <span className="insight__detail">
+              <span className="num">{pct(worst.p_free)}</span> chance of a free charger
+            </span>
+          </dd>
         </div>
-      </div>
+      </dl>
       <p className="footnote">
-        {showNow && <span className="now-key" />}
-        {showNow ? "Current hour · " : ""}based on past days
+        {showNow && <span className="now-key" aria-hidden="true" />}
+        {showNow ? "The line marks the current hour. " : ""}Based on past days.
       </p>
     </>
   );

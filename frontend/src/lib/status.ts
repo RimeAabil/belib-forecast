@@ -3,12 +3,12 @@ import type { Station } from "./api";
 
 export type Tone = "green" | "amber" | "red" | "grey";
 
-// Keep in sync with the --green/--amber/--red/--grey variables in styles.css
+// The colours are design tokens declared in styles.css
 export const TONE_COLOR: Record<Tone, string> = {
-  green: "#16866A",
-  amber: "#D99A36",
-  red: "#D65B55",
-  grey: "#A9B2B8",
+  green: "var(--color-green)",
+  amber: "var(--color-amber)",
+  red: "var(--color-red)",
+  grey: "var(--color-grey)",
 };
 
 // Live: what the station looks like right now
