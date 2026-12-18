@@ -2,6 +2,8 @@
 import { useCallback, useState } from "react";
 import "./styles.css";
 import Controls, { Legend } from "./components/Controls";
+import NearbyList from "./components/NearbyList";
+import SearchBar, { type Origin } from "./components/SearchBar";
 import StationMap from "./components/StationMap";
 import StationPanel from "./components/StationPanel";
 import StatsBar from "./components/StatsBar";
@@ -15,6 +17,7 @@ export default function App() {
   const [fastOnly, setFastOnly] = useState(false);
   const [arrival, setArrival] = useState<Arrival>(0);
   const [selected, setSelected] = useState<string | null>(null);
+  const [origin, setOrigin] = useState<Origin | null>(null); // searched place
 
   const live = useStations(connector, fastOnly);
   const forecast = useForecasts(arrival);
@@ -66,16 +69,26 @@ export default function App() {
         )}
 
         <div
-          className={`workspace ${station ? "has-panel" : ""} ${
+          className={`workspace ${station || origin ? "has-panel" : ""} ${
             live.updating && !live.loading ? "is-updating" : ""
           }`}
         >
           <StationMap
             stations={live.stations}
+            origin={origin}
             toneOf={toneOf}
             selected={station ? station.adresse : null}
             onSelect={setSelected}
           >
+            <SearchBar
+              stations={live.stations}
+              origin={origin}
+              onOrigin={(o) => {
+                setOrigin(o);
+                setSelected(null);
+              }}
+              onStation={setSelected}
+            />
             <Legend predicted={predicted} />
             {live.loading && (
               <div className="map-overlay">
@@ -85,10 +98,22 @@ export default function App() {
             {!live.loading && live.stations.length === 0 && !live.error && (
               <div className="map-overlay">No station matches these filters.</div>
             )}
-            {!station && !live.loading && live.stations.length > 0 && (
-              <div className="map-hint">Select a station to see its details</div>
+            {!station && !origin && !live.loading && live.stations.length > 0 && (
+              <div className="map-hint">Search a place or select a station</div>
             )}
           </StationMap>
+
+          {!station && origin && (
+            <NearbyList
+              origin={origin}
+              stations={live.stations}
+              arrival={arrival}
+              forecasts={forecast.forecasts}
+              predicted={predicted && forecastReady}
+              onSelect={setSelected}
+              onClose={() => setOrigin(null)}
+            />
+          )}
 
           {station && (
             <StationPanel
@@ -101,6 +126,7 @@ export default function App() {
               connector={connector}
               fastOnly={fastOnly}
               onClose={() => setSelected(null)}
+              backToNearby={origin ? origin.label : null}
             />
           )}
         </div>

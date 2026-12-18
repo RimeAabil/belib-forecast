@@ -14,6 +14,7 @@ type Props = {
   connector: string;
   fastOnly: boolean;
   onClose: () => void;
+  backToNearby: string | null; // the searched place, if the user came from the list
 };
 
 export default function StationPanel(p: Props) {
@@ -23,6 +24,11 @@ export default function StationPanel(p: Props) {
 
   return (
     <aside className="panel" aria-label="Station details">
+      {p.backToNearby && (
+        <button type="button" className="panel__back" onClick={p.onClose}>
+          Back to the stations near {p.backToNearby}
+        </button>
+      )}
       <div className="panel__head">
         <div>
           {s.arrondissement && <span className="panel__place">{s.arrondissement}</span>}

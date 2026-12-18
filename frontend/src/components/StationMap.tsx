@@ -8,6 +8,7 @@ import type { Tone } from "../lib/status";
 
 type Props = {
   stations: Station[];
+  origin: { lat: number; lon: number; label: string } | null;
   toneOf: (s: Station) => Tone;
   selected: string | null;
   onSelect: (adresse: string | null) => void;
@@ -33,6 +34,39 @@ function markerIcon(tone: Tone, total: number, selected: boolean): L.DivIcon {
   return icon;
 }
 
+// The searched place: a navy target, distinct from the stations
+const originIcon = L.divIcon({
+  className: "",
+  html: '<span class="origin"><span class="origin__core"></span></span>',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+});
+
+// Move the map to the searched place
+function FlyToOrigin({ origin }: { origin: Props["origin"] }) {
+  const map = useMap();
+  useEffect(() => {
+    if (!origin) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    map.flyTo([origin.lat, origin.lon], Math.max(map.getZoom(), 15), {
+      animate: !reduce,
+      duration: 0.8,
+    });
+  }, [origin, map]);
+  return null;
+}
+
+// Bring the selected station into view if it is off screen
+function KeepSelectedInView({ station }: { station: Station | undefined }) {
+  const map = useMap();
+  useEffect(() => {
+    if (station && !map.getBounds().pad(-0.1).contains([station.lat, station.lon])) {
+      map.panTo([station.lat, station.lon]);
+    }
+  }, [station, map]);
+  return null;
+}
+
 // Clicking the empty map closes the station panel
 function ClickAway({ onSelect }: { onSelect: Props["onSelect"] }) {
   useMapEvents({ click: () => onSelect(null) });
@@ -49,7 +83,14 @@ function ResizeOnPanel({ open }: { open: boolean }) {
   return null;
 }
 
-export default function StationMap({ stations, toneOf, selected, onSelect, children }: Props) {
+export default function StationMap({
+  stations,
+  origin,
+  toneOf,
+  selected,
+  onSelect,
+  children,
+}: Props) {
   // Draw the selected station last, so it sits on top of its neighbours
   const ordered = useMemo(
     () =>
@@ -74,7 +115,18 @@ export default function StationMap({ stations, toneOf, selected, onSelect, child
         />
         <ZoomTopRight />
         <ClickAway onSelect={onSelect} />
-        <ResizeOnPanel open={selected !== null} />
+        <ResizeOnPanel open={selected !== null || origin !== null} />
+        <FlyToOrigin origin={origin} />
+        <KeepSelectedInView station={stations.find((s) => s.adresse === selected)} />
+        {origin && (
+          <Marker
+            position={[origin.lat, origin.lon]}
+            icon={originIcon}
+            zIndexOffset={2000}
+            interactive={false}
+            keyboard={false}
+          />
+        )}
         {ordered.map((s) => {
           const isSelected = s.adresse === selected;
           return (
