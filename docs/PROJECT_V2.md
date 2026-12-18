@@ -1,6 +1,6 @@
 # Belib' Forecast v2 — Project redefinition
 
-**Date:** 4–5 Dec 2026 · **Status:** adopted · **Replaces:** the original goal "forecast whether a charger will be free in 30 minutes"
+**Date:** 4–5 Dec 2026 (status updated 18 Dec) · **Status:** adopted · **Replaces:** the original goal "forecast whether a charger will be free in 30 minutes"
 
 This document records why and how the project was redefined, what changes, and what stays the same.
 
@@ -86,16 +86,20 @@ The Belib' static dataset (Ville de Paris open data) provides, for each charging
 - Filters are applied by the API, so counts only include matching points.
 - Data: `point_specs` table in Postgres, refreshed every hour from the static dataset.
 
-### 4.2 Reliability and best times — *next (step 17)*
+### 4.2 Reliability and best times — *done (step 17)*
 - **Reliability badge:** share of time a station's points were out of service recently.
 - **Best times to charge:** chance of finding a free charger at each hour, separately for weekdays and the weekend. Replaces the "arrivals per hour" chart, which is less directly useful.
-- No machine learning: computed from the history in Postgres.
+- No machine learning: computed hourly from the history by a batch job (`station_stats.py`) and stored in `station_profiles` and `station_reliability`.
 
-### 4.3 Arrival forecast — *step 18–19*
+### 4.3 Arrival forecast — *done, retrained every night (steps 18, 18b, 19, 21 parts 1–2); online deployment next*
 - The driver chooses an arrival time (now, 15, 30 or 60 minutes); the map shows each station's chance of a free charger at that time.
 - One model covering several horizons, trained with the existing dataset builder (`features.py` already accepts any horizon).
 - Must beat two baselines: "same as now", and the historical rate for the same number of free points and the same hour.
 - Expected to add most value at longer horizons and for full stations.
+- First run (8 Dec): beats both baselines on every horizon; Brier 0.0438 against 0.0448 (history) and 0.0619 (same as now); gain over "same as now" grows from 22% at 15 minutes to 35% at 60 minutes; AUC on full stations 0.72. Details in `PROGRESS.md`.
+- Station habits (11 Dec): a first version leaked (the habit included each row's own day) and made the model worse; computed from previous days only, it gives a small, consistent gain (Brier 0.0503 → 0.0500 on the same data).
+- Served (16 Dec): `/forecast?horizon=15|30|60` builds the live features with the training code; the map has an arrival-time selector (Now, 15, 30, 60 min) and forecast colours.
+- Production (18 Dec): the served model is retrained every night on all the data and published to Postgres; the API loads the newest one every hour. Evaluated on 11–18 Dec: Brier 0.0411, against 0.0427 (history) and 0.0589 (same as now).
 
 ### 4.4 Wait or leave? — *step 20*
 - For a full station: estimated time until a charger frees up ("usually within about 15 minutes" or "unlikely before 1 hour; try a nearby station").
@@ -121,11 +125,12 @@ Nothing built so far is discarded; v2 extends it.
 | Step | Content | Status |
 |---|---|---|
 | 16 | Static dataset: power and connectors, API filters, map filters | Done |
-| 17 | Reliability badge and best times to charge | Next |
-| 18 | Arrival model: horizons 15, 30, 60 minutes; LightGBM; MLflow; evaluation against baselines | Planned |
-| 19 | Serving forecasts (`/forecast?horizon=...`) and arrival-time selector on the map | Planned |
+| 17 | Reliability badge and best times to charge | Done |
+| 18 | Arrival model: horizons 15, 30, 60 minutes; LightGBM; MLflow; evaluation against baselines | Done (first version) |
+| 18b | Station habits feature, compared with a reference run in MLflow | Done |
+| 19 | Serving forecasts (`/forecast?horizon=...`) and arrival-time selector on the map | Done (locally) |
 | 20 | Wait-or-leave model for full stations | Planned |
-| 21 | Deployment, monitoring (forecasts compared with reality), scheduled retraining | Planned |
+| 21 | Production model and nightly retraining (done); online deployment; monitoring (forecasts compared with reality) | In progress |
 | Ongoing | User research: short conversations with electric-car drivers | Planned |
 
 ---
@@ -164,7 +169,9 @@ Nothing built so far is discarded; v2 extends it.
 ## 9. Open questions
 
 - Which of the four features do drivers value most? (user research)
-- How much does each horizon gain over "same as now"?
+- How much does each horizon gain over "same as now"? Answered on 8 Dec: 22% (15 min), 28% (30 min), 35% (60 min) lower Brier score.
+- Do each station's habits improve the forecasts? Answered on 11 Dec: slightly, mostly at 60 minutes and on stations about to fill up; not yet on full stations.
+- Are live forecasts well calibrated, and do drivers trust a percentage?
 - Does charger power improve the forecasts (a 50 kW point frees up faster)?
 - How should points without static information (60 points, identifiers starting with `E900`) be presented?
 - Should the waiting-time model be built per station or per point?
