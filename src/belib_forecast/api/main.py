@@ -20,6 +20,7 @@ from belib_forecast.api.schemas import (
     Connector,
     HourlyActivity,
     HourlyAvailability,
+    ModelSummary,
     Point,
     Spec,
     Station,
@@ -28,6 +29,7 @@ from belib_forecast.api.schemas import (
 )
 from belib_forecast.db import database_url
 from belib_forecast.ingest.collect import fetch_records
+from belib_forecast.ml.model_store import latest_trained_at, load_latest
 from belib_forecast.ml.predict import live_features, load_model, predict
 
 # Read from .env locally; in production the platform sets the variables
@@ -53,7 +55,10 @@ _cache = {"fetched_at": 0.0, "points": []}
 DB_CACHE_SECONDS = 3600  # specs and station stats change slowly: refresh hourly
 _db_caches: dict[str, dict] = {}
 
-_model: dict = {"loaded": False, "value": None}  # loaded once, on first use
+# The forecast model: newest one from the database (checked every hour), or the
+# local file in models/ when there is no database or no stored model yet
+MODEL_CHECK_SECONDS = 3600
+_model: dict = {"value": None, "version": None, "checked_at": 0.0}
 FORECAST_HORIZONS = (15, 30, 60)  # minutes, as in training
 
 FAST_KW = 43  # 43 and 50 kW points: fast DC charging
@@ -189,11 +194,42 @@ def matches(spec: Spec | None, min_power: float | None, connector: str | None) -
     return connector is None or connector in spec.connectors
 
 
+def newest_model_from_db():
+    """Load the newest model from Postgres if it is not the one already in use.
+
+    Returns (version, (model, info)) for a new model, ("same", None) when the
+    model in use is still the newest, or (None, None) when the database has no
+    model or cannot be reached.
+    """
+    if not DATABASE_URL:
+        return None, None
+    try:
+        with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+            version = latest_trained_at(cur)
+            if version is None:
+                return None, None
+            if version == _model["version"]:
+                return "same", None
+            return version, load_latest(cur)
+    except psycopg.Error:
+        return None, None
+
+
 def get_model():
-    """The trained model and its description, loaded once (None if missing)."""
-    if not _model["loaded"]:
-        _model["value"] = load_model()
-        _model["loaded"] = True
+    """The forecast model and its description (None if there is none at all).
+
+    Checks the database at most once an hour, so the API switches to the new
+    model a little while after each nightly training, without restarting.
+    """
+    if time.time() - _model["checked_at"] < MODEL_CHECK_SECONDS:
+        return _model["value"]
+    _model["checked_at"] = time.time()
+
+    version, loaded = newest_model_from_db()
+    if loaded is not None:
+        _model["value"], _model["version"] = loaded, version
+    elif version is None and _model["value"] is None:
+        _model["value"], _model["version"] = load_model(), "local file"
     return _model["value"]
 
 
@@ -388,3 +424,22 @@ def forecast(horizon: int = 30):
         StationForecast(adresse=adresse, horizon_min=horizon, p_free=round(p, 3))
         for adresse, p in sorted(p_free.items())
     ]
+
+
+@app.get("/model", response_model=ModelSummary)
+def model_summary():
+    """Which forecast model is in use, what data it learned from, how good it is."""
+    loaded = get_model()
+    if loaded is None:
+        raise HTTPException(status_code=503, detail="Forecast model not available")
+    _, info = loaded
+    evaluation = info.get("evaluation", {})
+    return ModelSummary(
+        trained_at=info["trained_at"],
+        data_until=info.get("data_until"),
+        source=_model["version"] if _model["version"] == "local file" else "database",
+        test_from=evaluation.get("test_from"),
+        test_until=evaluation.get("test_until"),
+        brier=evaluation.get("brier"),
+        auc_full_now=evaluation.get("auc_full_now"),
+    )

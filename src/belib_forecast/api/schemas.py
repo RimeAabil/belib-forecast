@@ -72,3 +72,15 @@ class StationForecast(BaseModel):
     adresse: str
     horizon_min: int  # minutes from now: 15, 30 or 60
     p_free: float  # between 0 and 1
+
+
+class ModelSummary(BaseModel):
+    """The forecast model in use: when it was trained and how good it is."""
+
+    trained_at: str
+    data_until: str | None
+    source: str  # "database" (nightly training) or "local file" (models/)
+    test_from: str | None  # evaluation period (days the model had not seen)
+    test_until: str | None
+    brier: float | None  # average squared error on that period (lower is better)
+    auc_full_now: float | None

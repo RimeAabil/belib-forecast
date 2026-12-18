@@ -2,12 +2,15 @@
 
 Usage:
     uv run belib-train ~/projects/belib-data
+    uv run belib-train ~/projects/belib-data --publish  # also store it in Postgres
 
 What it does, step by step:
 1. builds the training table for 3 arrival times (15, 30, 60 minutes),
 2. splits it by time (train on the past, test on the most recent days),
 3. scores two simple baselines and a LightGBM model on the test period,
-4. records everything in MLflow, and saves the model in models/.
+4. trains the production model on ALL the data with the same method,
+5. records everything in MLflow, saves the model in models/, and with
+   --publish stores it with its scores in Postgres for the deployed API.
 
 One model covers all three arrival times: `horizon_min` is one of its inputs,
 so it learns how the answer changes when the driver arrives later.
@@ -25,12 +28,14 @@ import pandas as pd
 from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
 
 from belib_forecast.config import MODELS_DIR, PROJECT, TZ
+from belib_forecast.db import connect, create_tables
 from belib_forecast.features import (
     HABIT_KEYS,
     build_dataset,
     daily_free_counts,
     load_data,
 )
+from belib_forecast.ml.model_store import publish, version_row
 
 HORIZONS = [15, 30, 60]  # arrival times offered to drivers, in minutes
 
@@ -260,9 +265,31 @@ def save_model(model: lgb.LGBMClassifier, info: dict) -> Path:
     return path
 
 
+def publish_model(model: lgb.LGBMClassifier, info: dict, results: pd.DataFrame) -> None:
+    """Store the production model and its scores in Postgres (`model_versions`).
+
+    This is how the deployed API gets the newest model, and where the quality
+    chart finds the scores of every night. Only done with --publish, so a
+    local experiment never replaces the model used by drivers.
+    """
+    row = version_row(info, results, model.booster_.model_to_string())
+    with connect() as conn, conn.cursor() as cur:
+        create_tables(cur)
+        publish(cur, row)
+    print(f"Model published to the database (trained at {info['trained_at']})")
+
+
 def log_to_mlflow(info: dict, results: pd.DataFrame, importance: pd.DataFrame) -> None:
-    """Record parameters, scores and files of this training run in MLflow."""
-    import mlflow  # only needed for training, not for the API
+    """Record parameters, scores and files of this training run in MLflow.
+
+    Skipped when MLflow is not installed: it is a development tool, absent from
+    the nightly job on GitHub Actions (which stores its scores in Postgres).
+    """
+    try:
+        import mlflow  # only needed for training, not for the API
+    except ImportError:
+        print("MLflow not installed: run not recorded in MLflow")
+        return
 
     mlflow.set_tracking_uri(f"sqlite:///{PROJECT / 'mlflow.db'}")
     mlflow.set_experiment("arrival-model")
@@ -303,7 +330,7 @@ def log_to_mlflow(info: dict, results: pd.DataFrame, importance: pd.DataFrame) -
             mlflow.log_artifact(str(MODELS_DIR / name))
 
 
-def main(data_dir: Path) -> None:
+def main(data_dir: Path, publish_to_db: bool = False) -> None:
     started = time.perf_counter()
     print("Building the dataset for 15, 30 and 60 minutes...")
     df = multi_horizon_dataset(*load_data(data_dir))
@@ -372,6 +399,8 @@ def main(data_dir: Path) -> None:
     }
     save_model(final, info)
     log_to_mlflow(info, results, importance)
+    if publish_to_db:
+        publish_model(final, info, results)
 
     pd.set_option("display.width", 140)
     print("\nScores of the evaluation model on the test period")
@@ -382,10 +411,16 @@ def main(data_dir: Path) -> None:
 
 
 def cli() -> None:
-    """Command line: `belib-train data_dir`."""
+    """Command line: `belib-train data_dir [--publish]`."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("data_dir", type=Path, help="folder of the `data` branch")
-    main(parser.parse_args().data_dir.expanduser())
+    parser.add_argument(
+        "--publish",
+        action="store_true",
+        help="store the model and its scores in Postgres for the deployed API",
+    )
+    args = parser.parse_args()
+    main(args.data_dir.expanduser(), publish_to_db=args.publish)
 
 
 if __name__ == "__main__":

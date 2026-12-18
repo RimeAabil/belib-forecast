@@ -1,0 +1,33 @@
+name: Train the arrival model
+
+on:
+  workflow_dispatch:         # triggered every night by cron-job.org, or by hand
+
+permissions:
+  contents: read             # this workflow only reads the repository
+
+concurrency:
+  group: train               # never run two trainings at the same time
+  cancel-in-progress: false
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Get the code (main)
+        uses: actions/checkout@v4
+
+      - name: Get the data (data branch)
+        uses: actions/checkout@v4
+        with:
+          ref: data
+          path: data-branch
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v6
+
+      - name: Evaluate, train on all the data, and publish the model
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: uv run --no-dev belib-train data-branch --publish

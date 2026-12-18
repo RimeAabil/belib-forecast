@@ -76,6 +76,25 @@ CREATE TABLE IF NOT EXISTS point_last_change (
     since  TIMESTAMPTZ
 );
 
+-- One row per training run: evaluation scores (kept forever, for the quality
+-- chart), the model's description, and the model itself (kept for the most
+-- recent runs only, see ml/model_store.py)
+CREATE TABLE IF NOT EXISTS model_versions (
+    trained_at        TIMESTAMPTZ PRIMARY KEY,
+    data_until        TIMESTAMPTZ,
+    test_from         TIMESTAMPTZ,
+    test_until        TIMESTAMPTZ,
+    final_rows        INTEGER,
+    n_trees           INTEGER,
+    brier_lightgbm    DOUBLE PRECISION,
+    brier_history     DOUBLE PRECISION,
+    brier_same_as_now DOUBLE PRECISION,
+    auc_full_now      DOUBLE PRECISION,
+    auc_free_now      DOUBLE PRECISION,
+    info              JSONB,
+    model             TEXT
+);
+
 -- Share of charger-time out of service over the last days, per station
 CREATE TABLE IF NOT EXISTS station_reliability (
     adresse_station      TEXT PRIMARY KEY,

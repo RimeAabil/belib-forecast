@@ -192,3 +192,64 @@ def test_forecast_gives_one_probability_per_station(forecast_client, monkeypatch
 
 def test_forecast_rejects_other_horizons(forecast_client):
     assert forecast_client.get("/forecast", params={"horizon": 45}).status_code == 422
+
+
+@pytest.fixture
+def fresh_model_state(monkeypatch):
+    """Forget any model loaded by an earlier test."""
+    monkeypatch.setattr(
+        api, "_model", {"value": None, "version": None, "checked_at": 0.0}
+    )
+
+
+def test_model_comes_from_the_database_when_there_is_one(
+    fresh_model_state, monkeypatch
+):
+    from_db = ("model", {"trained_at": "2026-12-18T03:20:00Z"})
+    monkeypatch.setattr(
+        api, "newest_model_from_db", lambda: ("2026-12-18 03:20:00+00", from_db)
+    )
+    monkeypatch.setattr(api, "load_model", lambda: ("local", {}))
+    assert api.get_model() == from_db
+
+
+def test_model_falls_back_to_the_local_file_without_database(
+    fresh_model_state, monkeypatch
+):
+    local = ("local model", {"trained_at": "2026-12-17T10:00:00Z"})
+    monkeypatch.setattr(api, "newest_model_from_db", lambda: (None, None))
+    monkeypatch.setattr(api, "load_model", lambda: local)
+    assert api.get_model() == local
+    assert api._model["version"] == "local file"
+
+
+def test_model_is_checked_at_most_once_an_hour(fresh_model_state, monkeypatch):
+    calls = []
+
+    def newest():
+        calls.append(1)
+        return None, None
+
+    monkeypatch.setattr(api, "newest_model_from_db", newest)
+    monkeypatch.setattr(api, "load_model", lambda: None)
+    api.get_model()
+    api.get_model()
+    assert len(calls) == 1
+
+
+def test_model_summary_endpoint(client, fresh_model_state, monkeypatch):
+    info = {
+        "trained_at": "2026-12-18T03:20:00Z",
+        "data_until": "2026-12-18 03:00:00+00:00",
+        "evaluation": {
+            "test_from": "2026-12-11 13:30:00+00:00",
+            "test_until": "2026-12-18 03:00:00+00:00",
+            "brier": 0.0411,
+            "auc_full_now": 0.7193,
+        },
+    }
+    monkeypatch.setattr(api, "newest_model_from_db", lambda: ("v1", ("m", info)))
+    body = client.get("/model").json()
+    assert body["source"] == "database"
+    assert body["brier"] == 0.0411
+    assert body["trained_at"] == "2026-12-18T03:20:00Z"
