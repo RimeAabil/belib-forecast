@@ -7672,3 +7672,4 @@ run_at,n_points,n_new_events,error
 2026-12-22T09:11:00+00:00,2118,60,
 2026-12-22T09:15:59+00:00,2118,69,
 2026-12-22T09:20:58+00:00,2118,58,
+2026-12-22T09:26:04+00:00,,,"HTTPSConnectionPool(host='opendata.paris.fr', port=443): Max retries exceeded with url: /api/explore/v2.1/catalog/datasets/belib-points-de-recharge-pour-vehicules-electriques-disponibilite-temps-reel/exports/json (Caused by ConnectTimeoutError(<HTTPSConnection(host='opendata.paris.fr', port=443) at 0x7fbc6ea08170>, 'Connection to opendata.paris.fr timed out. (connect timeout=60)'))"
