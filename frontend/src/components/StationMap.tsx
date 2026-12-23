@@ -1,5 +1,5 @@
 // The map: one custom marker per station, coloured by live status or prediction.
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import L from "leaflet";
 import { MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -10,22 +10,34 @@ type Props = {
   stations: Station[];
   origin: { lat: number; lon: number; label: string } | null;
   toneOf: (s: Station) => Tone;
+  labelOf: (s: Station) => string; // the figure shown in a pin when zoomed in
   selected: string | null;
   onSelect: (adresse: string | null) => void;
   children?: React.ReactNode; // overlays (legend, loading)
 };
 
-// Marker icons are cached: one per (colour, size, selected) combination
+// Zoomed out, pins are small dots so the city stays readable;
+// zoomed in, they grow and show a figure (free points, or the chance in %)
+const LABEL_ZOOM = 15;
+
+function pinSize(total: number, zoom: number, selected: boolean): number {
+  if (zoom >= LABEL_ZOOM) return selected ? 36 : 28;
+  const base = Math.min(26, 12 + 2 * Math.sqrt(total));
+  const scale = zoom <= 12 ? 0.6 : zoom === 13 ? 0.78 : 0.95;
+  return Math.round(base * scale) + (selected ? 8 : 0);
+}
+
+// Marker icons are cached: one per (colour, size, selected, figure) combination
 const iconCache = new Map<string, L.DivIcon>();
 
-function markerIcon(tone: Tone, total: number, selected: boolean): L.DivIcon {
-  const size = Math.round(Math.min(30, 14 + 2.2 * Math.sqrt(total))) + (selected ? 8 : 0);
-  const key = `${tone}-${size}-${selected}`;
+function markerIcon(tone: Tone, size: number, selected: boolean, label: string): L.DivIcon {
+  const key = `${tone}-${size}-${selected}-${label}`;
   let icon = iconCache.get(key);
   if (!icon) {
+    const text = label ? `<span class="pin__label">${label}</span>` : "";
     icon = L.divIcon({
       className: "", // no default Leaflet styling
-      html: `<span class="pin tone-${tone}${selected ? " is-selected" : ""}" style="width:${size}px;height:${size}px"><span class="pin__core"></span></span>`,
+      html: `<span class="pin tone-${tone}${selected ? " is-selected" : ""}${label ? " has-label" : ""}" style="width:${size}px;height:${size}px"><span class="pin__core">${text}</span></span>`,
       iconSize: [size, size],
       iconAnchor: [size / 2, size / 2],
     });
@@ -48,10 +60,13 @@ function FlyToOrigin({ origin }: { origin: Props["origin"] }) {
   useEffect(() => {
     if (!origin) return;
     const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    map.flyTo([origin.lat, origin.lon], Math.max(map.getZoom(), 15), {
-      animate: !reduce,
-      duration: 0.8,
-    });
+    const zoom = Math.max(map.getZoom(), 15);
+    // On a phone the sheet covers the lower part of the map:
+    // aim a little lower so the place lands in the visible strip at the top
+    const phone = window.matchMedia("(max-width: 60rem)").matches;
+    const shift = phone ? map.getSize().y * 0.32 : 0;
+    const target = map.unproject(map.project([origin.lat, origin.lon], zoom).add([0, shift]), zoom);
+    map.flyTo(target, zoom, { animate: !reduce, duration: 0.8 });
   }, [origin, map]);
   return null;
 }
@@ -73,13 +88,20 @@ function ClickAway({ onSelect }: { onSelect: Props["onSelect"] }) {
   return null;
 }
 
-// The map gets narrower when the side panel opens: tell Leaflet to recompute
-function ResizeOnPanel({ open }: { open: boolean }) {
+// Report the zoom level, so pins can change size and show figures
+function ZoomWatcher({ onZoom }: { onZoom: (z: number) => void }) {
+  const map = useMapEvents({ zoomend: () => onZoom(map.getZoom()) });
+  return null;
+}
+
+// Recompute the map size when its container changes (sidebar, phone rotation)
+function ResizeWatcher() {
   const map = useMap();
   useEffect(() => {
-    const id = setTimeout(() => map.invalidateSize(), 220);
-    return () => clearTimeout(id);
-  }, [open, map]);
+    const observer = new ResizeObserver(() => map.invalidateSize());
+    observer.observe(map.getContainer());
+    return () => observer.disconnect();
+  }, [map]);
   return null;
 }
 
@@ -87,10 +109,13 @@ export default function StationMap({
   stations,
   origin,
   toneOf,
+  labelOf,
   selected,
   onSelect,
   children,
 }: Props) {
+  const [zoom, setZoom] = useState(12);
+  const showLabels = zoom >= LABEL_ZOOM;
   // Draw the selected station last, so it sits on top of its neighbours
   const ordered = useMemo(
     () =>
@@ -115,7 +140,8 @@ export default function StationMap({
         />
         <ZoomTopRight />
         <ClickAway onSelect={onSelect} />
-        <ResizeOnPanel open={selected !== null || origin !== null} />
+        <ZoomWatcher onZoom={setZoom} />
+        <ResizeWatcher />
         <FlyToOrigin origin={origin} />
         <KeepSelectedInView station={stations.find((s) => s.adresse === selected)} />
         {origin && (
@@ -133,7 +159,12 @@ export default function StationMap({
             <Marker
               key={s.adresse}
               position={[s.lat, s.lon]}
-              icon={markerIcon(toneOf(s), s.total, isSelected)}
+              icon={markerIcon(
+                toneOf(s),
+                pinSize(s.total, zoom, isSelected),
+                isSelected,
+                showLabels ? labelOf(s) : ""
+              )}
               zIndexOffset={isSelected ? 1000 : 0}
               keyboard={true}
               title={s.adresse}

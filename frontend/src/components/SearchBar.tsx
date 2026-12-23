@@ -11,6 +11,7 @@ type Props = {
   origin: Origin | null;
   onOrigin: (o: Origin | null) => void;
   onStation: (adresse: string) => void;
+  onActivate?: () => void; // the user starts searching (mobile: open the sheet)
 };
 
 type Option =
@@ -21,7 +22,7 @@ type Option =
 const fold = (s: string) =>
   s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
-export default function SearchBar({ stations, origin, onOrigin, onStation }: Props) {
+export default function SearchBar({ stations, origin, onOrigin, onStation, onActivate }: Props) {
   const [query, setQuery] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [open, setOpen] = useState(false);
@@ -122,7 +123,10 @@ export default function SearchBar({ stations, origin, onOrigin, onStation }: Pro
             setError(null);
             setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            setOpen(true);
+            onActivate?.();
+          }}
           onBlur={() => setTimeout(() => setOpen(false), 120)}
           onKeyDown={(e) => {
             if (!showList) return;

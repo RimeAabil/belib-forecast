@@ -3,6 +3,9 @@ import { useEffect, useState } from "react";
 import { getJson, type DayType, type StationProfile } from "../lib/api";
 import { TONE_COLOR, forecastTone, pct } from "../lib/status";
 
+// Below this gap between the best and the worst hour, the hour does not matter
+const FLAT_GAP = 0.05;
+
 // Profiles change slowly (recomputed hourly): keep each station's result for the visit
 const profileCache = new Map<string, StationProfile>();
 
@@ -89,6 +92,7 @@ function ChartBody({
   const byHour = new Map(hours.map((h) => [h.hour, h.p_free]));
   const best = [...hours].sort((a, b) => b.p_free - a.p_free)[0];
   const worst = [...hours].sort((a, b) => a.p_free - b.p_free)[0];
+  const flat = best.p_free - worst.p_free < FLAT_GAP; // same chance all day
 
   return (
     <>
@@ -122,26 +126,40 @@ function ChartBody({
         ))}
       </div>
 
-      <dl className="insights">
-        <div className="insight">
-          <dt>Best time</dt>
-          <dd>
-            <span className="insight__value num">{String(best.hour).padStart(2, "0")}:00</span>
-            <span className="insight__detail">
-              <span className="num">{pct(best.p_free)}</span> chance of a free charger
-            </span>
-          </dd>
-        </div>
-        <div className="insight">
-          <dt>Busiest time</dt>
-          <dd>
-            <span className="insight__value num">{String(worst.hour).padStart(2, "0")}:00</span>
-            <span className="insight__detail">
-              <span className="num">{pct(worst.p_free)}</span> chance of a free charger
-            </span>
-          </dd>
-        </div>
-      </dl>
+      {flat ? (
+        <dl className="insights">
+          <div className="insight insight--wide">
+            <dt>Any time</dt>
+            <dd>
+              <span className="insight__detail">
+                About <span className="num">{pct(best.p_free)}</span> chance of a free charger at
+                every hour: the time of day makes no real difference here.
+              </span>
+            </dd>
+          </div>
+        </dl>
+      ) : (
+        <dl className="insights">
+          <div className="insight">
+            <dt>Best time</dt>
+            <dd>
+              <span className="insight__value num">{String(best.hour).padStart(2, "0")}:00</span>
+              <span className="insight__detail">
+                <span className="num">{pct(best.p_free)}</span> chance of a free charger
+              </span>
+            </dd>
+          </div>
+          <div className="insight">
+            <dt>Busiest time</dt>
+            <dd>
+              <span className="insight__value num">{String(worst.hour).padStart(2, "0")}:00</span>
+              <span className="insight__detail">
+                <span className="num">{pct(worst.p_free)}</span> chance of a free charger
+              </span>
+            </dd>
+          </div>
+        </dl>
+      )}
       <p className="footnote">
         {showNow && <span className="now-key" aria-hidden="true" />}
         {showNow ? "The line marks the current hour. " : ""}Based on past days.

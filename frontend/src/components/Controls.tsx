@@ -62,17 +62,10 @@ export default function Controls(p: Props) {
             </button>
           ))}
         </div>
-        <ModeText {...p} />
       </div>
+      <ModeText {...p} />
 
       <div className="controls__group controls__filters">
-        <span className={`updating ${p.updating ? "is-visible" : ""}`} aria-live="polite">
-          {p.updating && (
-            <>
-              <span className="spinner" /> Updating
-            </>
-          )}
-        </span>
         <label className="select">
           Connector
           <select
@@ -98,8 +91,11 @@ export default function Controls(p: Props) {
           <span className="toggle__track" aria-hidden="true">
             <span className="toggle__thumb" />
           </span>
-          Fast only ({FAST_KW} kW and up)
+          Fast only ({FAST_KW} kW+)
         </label>
+        <span className={`updating ${p.updating ? "is-visible" : ""}`} aria-live="polite">
+          {p.updating && <span className="spinner" aria-label="Updating" />}
+        </span>
       </div>
     </section>
   );
