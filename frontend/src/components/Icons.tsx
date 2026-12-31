@@ -131,3 +131,15 @@ export const MoonIcon = (p: IconProps) => (
     <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />
   </Svg>
 );
+// The brand symbol: a location pin with an electric bolt inside
+export const BrandIcon = (p: IconProps) => (
+  <svg width={p.size ?? 18} height={p.size ?? 18} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+    <path
+      d="M12 2.6c-3.9 0-6.9 3-6.9 6.8 0 4.8 6.9 12 6.9 12s6.9-7.2 6.9-12c0-3.8-3-6.8-6.9-6.8Z"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <path d="M12.9 5.8 9.4 11h2.5l-.8 4.2 3.5-5.3h-2.5l.8-4.1Z" fill="currentColor" />
+  </svg>
+);

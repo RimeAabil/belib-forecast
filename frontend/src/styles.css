@@ -9,35 +9,41 @@
 :root {
   color-scheme: dark;
 
-  /* Surfaces */
-  --color-bg: #0a0c0f;
-  --color-surface: #0f1216;
-  --color-surface-2: #14181d;
-  --color-surface-3: #1b2026;
-  --color-glass: rgba(15, 18, 22, 0.88);
-  --color-border: rgba(255, 255, 255, 0.07);
-  --color-border-strong: rgba(255, 255, 255, 0.14);
+  /* Surfaces: midnight violet */
+  --color-bg: #100b1d;
+  --color-surface: #19122b;
+  --color-surface-2: #211936;
+  --color-surface-3: #2a2040;
+  --color-glass: rgba(25, 18, 43, 0.88);
+  --color-border: rgba(196, 181, 253, 0.12);
+  --color-border-strong: rgba(196, 181, 253, 0.22);
 
   /* Text */
-  --color-text: #e8ecef;
-  --color-text-2: #b3bbc3;
-  --color-muted: #7c8690;
+  --color-text: #f5f3ff;
+  --color-text-2: #d4cbe6;
+  --color-muted: #a99dbf;
 
-  /* Accents: lime for actions, cyan for selection, focus and "charging" */
-  --color-accent: #c5f25c;
-  --color-accent-ink: #0b0f05;
-  --color-accent-soft: rgba(197, 242, 92, 0.12);
-  --color-accent-text: var(--color-accent); /* lime used as text */
-  --color-cyan: #5ad4e6;
-  --color-cyan-soft: rgba(90, 212, 230, 0.1);
+  /* Signature violet: selection, active states, forecasts, primary actions */
+  --color-accent: #8b5cf6;
+  --color-accent-hover: #a78bfa;
+  --color-accent-glow: #a855f7;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: rgba(139, 92, 246, 0.16);
+  --color-accent-text: #c4b5fd; /* violet as text: lavender, for contrast */
+  --color-lavender: #ddd6fe;
+  --gradient-violet: linear-gradient(135deg, #a855f7 0%, #7c3aed 55%, #5b21b6 100%);
 
-  /* Status (read by lib/status.ts through var()) */
-  --color-green: #3dd68c;
-  --color-amber: #f2b84b;
-  --color-red: #ef6b67;
-  --color-grey: #5c656e;
-  --color-occupied: var(--color-cyan);
-  --color-red-soft: rgba(239, 107, 103, 0.1);
+  /* Cyan, used sparingly: the searched place, the neon line */
+  --color-cyan: #67e8f9;
+  --color-cyan-soft: rgba(103, 232, 249, 0.12);
+
+  /* Status (read by lib/status.ts through var()): availability keeps its own colours */
+  --color-green: #34d399;
+  --color-amber: #fbbf24;
+  --color-red: #fb7185;
+  --color-grey: #6e6585;
+  --color-occupied: #c4b5fd;
+  --color-red-soft: rgba(251, 113, 133, 0.1);
 
   /* Type */
   --font-body: "Geist", "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -74,68 +80,77 @@
   --dur-short: 240ms;
   --dur-long: 700ms;
 
-  --shadow-float: 0 18px 48px -18px rgba(0, 0, 0, 0.7), 0 2px 8px rgba(0, 0, 0, 0.35);
-  --shadow-sheet: 0 -12px 40px -12px rgba(0, 0, 0, 0.7);
+  --shadow-float: 0 18px 48px -18px rgba(5, 2, 12, 0.8), 0 2px 8px rgba(5, 2, 12, 0.4);
+  --shadow-sheet: 0 -12px 40px -12px rgba(5, 2, 12, 0.8);
+  --glow-violet: 0 0 0 1px rgba(167, 139, 250, 0.35), 0 8px 24px -8px rgba(168, 85, 247, 0.55);
 
   /* Values that change with the theme */
-  --color-card: rgba(255, 255, 255, 0.02);
-  --color-card-hover: rgba(255, 255, 255, 0.025);
-  --color-card-sheen: rgba(255, 255, 255, 0.025);
-  --color-track: rgba(255, 255, 255, 0.07);
-  --color-map-bg: #0c0f12;
-  --color-pin-ring: rgba(10, 12, 15, 0.9);
-  --color-pin-ink: #071008;
-  --color-attribution: rgba(10, 12, 15, 0.7);
-  --color-banner-text: #f4a19e;
-  --color-accent-hover: #d3f77b;
-  --brand-glow: 0 0 24px -6px rgba(197, 242, 92, 0.55);
-  --map-filter: invert(1) hue-rotate(180deg) saturate(0.28) brightness(0.8) contrast(0.92);
+  --color-card: rgba(196, 181, 253, 0.03);
+  --color-card-hover: rgba(196, 181, 253, 0.05);
+  --color-card-sheen: rgba(168, 85, 247, 0.08);
+  --color-track: rgba(196, 181, 253, 0.1);
+  --color-map-bg: #120c20;
+  --color-map-tint: rgba(91, 33, 182, 0.35);
+  --color-pin-ring: rgba(16, 11, 29, 0.92);
+  --color-pin-ink: #0c1a13;
+  --color-attribution: rgba(16, 11, 29, 0.75);
+  --color-banner-text: #fda4af;
+  --ambient: radial-gradient(120% 60% at 0% 0%, rgba(139, 92, 246, 0.12), transparent 60%);
+  --brand-glow: 0 0 24px -4px rgba(168, 85, 247, 0.65);
+  --map-filter: invert(1) hue-rotate(180deg) saturate(0.2) brightness(0.72) contrast(0.95);
 }
 
-/* Light theme: same structure, daylight values. Lime becomes a deeper olive-lime for contrast. */
+/* Light theme: lavender daylight, deeper violet for contrast */
 :root[data-theme="light"] {
   color-scheme: light;
 
-  --color-bg: #f5f6f4;
+  --color-bg: #f7f5fc;
   --color-surface: #ffffff;
-  --color-surface-2: #f8f9f7;
-  --color-surface-3: #eef0ed;
+  --color-surface-2: #faf8ff;
+  --color-surface-3: #f0ebfa;
   --color-glass: rgba(255, 255, 255, 0.9);
-  --color-border: rgba(15, 23, 30, 0.09);
-  --color-border-strong: rgba(15, 23, 30, 0.16);
+  --color-border: rgba(76, 29, 149, 0.1);
+  --color-border-strong: rgba(76, 29, 149, 0.18);
 
-  --color-text: #141a1f;
-  --color-text-2: #3f4a53;
-  --color-muted: #6b7680;
+  --color-text: #1c1530;
+  --color-text-2: #4a3f63;
+  --color-muted: #6f6488;
 
-  --color-accent: #b5e83a;
-  --color-accent-ink: #10160a;
-  --color-accent-soft: rgba(124, 170, 20, 0.12);
-  --color-accent-text: #4a6608;
-  --color-cyan: #0e93a8;
-  --color-cyan-soft: rgba(14, 147, 168, 0.08);
+  --color-accent: #7c3aed;
+  --color-accent-hover: #6d28d9;
+  --color-accent-glow: #8b5cf6;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: rgba(124, 58, 237, 0.1);
+  --color-accent-text: #6d28d9;
+  --color-lavender: #5b21b6;
 
-  --color-green: #149e5e;
-  --color-amber: #c98512;
-  --color-red: #d8433f;
-  --color-grey: #a3abb2;
-  --color-red-soft: rgba(216, 67, 63, 0.08);
+  --color-cyan: #0891b2;
+  --color-cyan-soft: rgba(8, 145, 178, 0.1);
 
-  --shadow-float: 0 18px 40px -20px rgba(15, 23, 30, 0.28), 0 2px 6px rgba(15, 23, 30, 0.08);
-  --shadow-sheet: 0 -10px 32px -12px rgba(15, 23, 30, 0.25);
+  --color-green: #059669;
+  --color-amber: #b7791f;
+  --color-red: #e11d48;
+  --color-grey: #a79fba;
+  --color-occupied: #8b5cf6;
+  --color-red-soft: rgba(225, 29, 72, 0.08);
 
-  --color-card: rgba(15, 23, 30, 0.015);
-  --color-card-hover: rgba(15, 23, 30, 0.03);
-  --color-card-sheen: rgba(255, 255, 255, 0.6);
-  --color-track: rgba(15, 23, 30, 0.08);
-  --color-map-bg: #e8ebe7;
+  --shadow-float: 0 18px 40px -20px rgba(46, 16, 101, 0.3), 0 2px 6px rgba(46, 16, 101, 0.08);
+  --shadow-sheet: 0 -10px 32px -12px rgba(46, 16, 101, 0.25);
+  --glow-violet: 0 0 0 1px rgba(124, 58, 237, 0.25), 0 8px 20px -10px rgba(124, 58, 237, 0.45);
+
+  --color-card: rgba(76, 29, 149, 0.02);
+  --color-card-hover: rgba(76, 29, 149, 0.04);
+  --color-card-sheen: rgba(139, 92, 246, 0.07);
+  --color-track: rgba(76, 29, 149, 0.1);
+  --color-map-bg: #ece8f5;
+  --color-map-tint: rgba(139, 92, 246, 0.1);
   --color-pin-ring: #ffffff;
   --color-pin-ink: #ffffff;
-  --color-attribution: rgba(255, 255, 255, 0.8);
-  --color-banner-text: #a8302d;
-  --color-accent-hover: #c2ef55;
-  --brand-glow: 0 0 0 1px rgba(16, 22, 10, 0.08);
-  --map-filter: grayscale(0.85) contrast(0.9) brightness(1.04);
+  --color-attribution: rgba(255, 255, 255, 0.85);
+  --color-banner-text: #9f1239;
+  --ambient: radial-gradient(120% 60% at 0% 0%, rgba(139, 92, 246, 0.07), transparent 60%);
+  --brand-glow: 0 6px 16px -6px rgba(124, 58, 237, 0.5);
+  --map-filter: grayscale(0.9) contrast(0.9) brightness(1.05);
 }
 
 /* Base */
@@ -182,7 +197,7 @@ a {
 }
 
 :focus-visible {
-  outline: 2px solid var(--color-cyan);
+  outline: 2px solid var(--color-accent-hover);
   outline-offset: 2px;
 }
 
@@ -373,6 +388,18 @@ a {
   border-bottom: 1px solid var(--color-border);
 }
 
+/* A thin neon line under the navigation */
+.topnav::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(168, 85, 247, 0.7) 22%, rgba(103, 232, 249, 0.35) 50%, transparent 80%);
+  pointer-events: none;
+}
+
 .brand {
   flex: none;
   width: calc(var(--side-w) - 2 * var(--space-4));
@@ -387,8 +414,8 @@ a {
   border-radius: 9px;
   display: grid;
   place-items: center;
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
+  background: var(--gradient-violet);
+  color: #ffffff;
   box-shadow: var(--brand-glow);
 }
 
@@ -399,7 +426,7 @@ a {
 }
 
 .brand__suffix {
-  color: var(--color-muted);
+  color: var(--color-accent-text);
   font-weight: 500;
 }
 
@@ -486,8 +513,8 @@ a {
 }
 
 .lang-switch__option.is-active {
-  background: var(--color-surface-3);
-  color: var(--color-text);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-text);
 }
 
 /* Search */
@@ -514,8 +541,8 @@ a {
 }
 
 .search__box:focus-within {
-  border-color: rgba(90, 212, 230, 0.6);
-  box-shadow: 0 0 0 3px var(--color-cyan-soft);
+  border-color: rgba(167, 139, 250, 0.65);
+  box-shadow: 0 0 0 3px var(--color-accent-soft);
 }
 
 .search__box input {
@@ -665,7 +692,7 @@ a {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  background: var(--color-surface);
+  background: var(--ambient), var(--color-surface);
   border-right: 1px solid var(--color-border);
 }
 
@@ -717,9 +744,10 @@ a {
 }
 
 .segmented__option.is-active {
-  background: var(--color-accent);
+  background: var(--gradient-violet);
   color: var(--color-accent-ink);
   font-weight: 600;
+  box-shadow: var(--glow-violet);
 }
 
 .segmented--small {
@@ -748,7 +776,7 @@ a {
 }
 
 .mode .mode__accent {
-  color: var(--color-cyan);
+  color: var(--color-accent-text);
 }
 
 .mode--error strong {
@@ -782,7 +810,7 @@ a {
 }
 
 .chip.is-active {
-  border-color: rgba(197, 242, 92, 0.55);
+  border-color: rgba(139, 92, 246, 0.6);
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
 }
@@ -853,7 +881,10 @@ a {
   font-weight: 500;
   line-height: 1;
   letter-spacing: -0.05em;
-  color: var(--color-text);
+  background: linear-gradient(180deg, var(--color-text) 30%, var(--color-accent-text));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 .network__unit {
@@ -916,7 +947,7 @@ a {
   padding-top: var(--space-3);
   border-top: 1px solid var(--color-border);
   font-size: var(--text-sm);
-  color: var(--color-cyan);
+  color: var(--color-accent-text);
 }
 
 .section-head {
@@ -1129,6 +1160,17 @@ a {
   font-family: var(--font-body);
 }
 
+/* A violet wash over the tiles only: above the tile pane (200), below the markers (600) */
+.map.leaflet-container::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 250;
+  pointer-events: none;
+  background: var(--color-map-tint);
+  mix-blend-mode: color;
+}
+
 /* OpenStreetMap tiles turned into a dark, low-saturation map (no key, no extra service) */
 .leaflet-tile-pane {
   filter: var(--map-filter);
@@ -1155,13 +1197,13 @@ a {
   background: var(--color-surface-3);
 }
 
-.map .leaflet-control-attribution {
+.map.leaflet-container .leaflet-control-attribution {
   background: var(--color-attribution);
   color: var(--color-muted);
   font-size: 10px;
 }
 
-.map .leaflet-control-attribution a {
+.map.leaflet-container .leaflet-control-attribution a {
   color: var(--color-text-2);
 }
 
@@ -1223,8 +1265,8 @@ a {
 }
 
 .pin.is-selected {
-  box-shadow: 0 0 0 2px var(--color-cyan), 0 0 0 6px rgba(90, 212, 230, 0.18),
-    0 0 22px rgba(90, 212, 230, 0.45);
+  box-shadow: 0 0 0 2px var(--color-accent-hover), 0 0 0 6px rgba(139, 92, 246, 0.25),
+    0 0 26px rgba(168, 85, 247, 0.7);
   animation: pin-select var(--dur-short) var(--ease-out) both;
 }
 
@@ -1256,8 +1298,8 @@ a {
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: rgba(90, 212, 230, 0.18);
-  box-shadow: 0 0 0 2px var(--color-cyan), 0 0 18px rgba(90, 212, 230, 0.5);
+  background: var(--color-cyan-soft);
+  box-shadow: 0 0 0 2px var(--color-cyan), 0 0 18px rgba(103, 232, 249, 0.45);
 }
 
 .origin__core {
@@ -1376,7 +1418,7 @@ a {
   border: 0;
   background: transparent;
   font-size: var(--text-sm);
-  color: var(--color-cyan);
+  color: var(--color-accent-text);
 }
 
 .detail__back:hover {
@@ -1492,7 +1534,24 @@ a {
 
 /* Arrival forecasts: three rings */
 .card--forecast {
-  background: linear-gradient(180deg, rgba(90, 212, 230, 0.05), transparent 70%), var(--color-card);
+  border-color: rgba(139, 92, 246, 0.3);
+  background: radial-gradient(90% 70% at 50% 0%, rgba(139, 92, 246, 0.16), transparent 70%), var(--color-card);
+}
+
+.card--forecast .section-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* A small glowing dot: the forecast comes from the model */
+.card--forecast .section-head h3::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-accent-glow);
+  box-shadow: 0 0 10px var(--color-accent-glow);
 }
 
 .horizons {
@@ -1519,8 +1578,9 @@ a {
 }
 
 .horizon.is-active {
-  border-color: rgba(90, 212, 230, 0.6);
-  background: var(--color-cyan-soft);
+  border-color: rgba(139, 92, 246, 0.65);
+  background: var(--color-accent-soft);
+  box-shadow: var(--glow-violet);
 }
 
 .horizon__when {
@@ -1558,6 +1618,7 @@ a {
 
 .ring__value {
   stroke-linecap: round;
+  filter: drop-shadow(0 0 4px rgba(168, 85, 247, 0.55));
   transition: stroke-dashoffset var(--dur-long) var(--ease-out), stroke var(--dur-short) var(--ease-out);
 }
 
@@ -1589,7 +1650,7 @@ a {
 .note {
   margin: var(--space-3) 0 0;
   padding-left: var(--space-3);
-  border-left: 2px solid rgba(90, 212, 230, 0.5);
+  border-left: 2px solid rgba(139, 92, 246, 0.6);
   font-size: var(--text-xs);
   color: var(--color-muted);
 }
@@ -1629,15 +1690,15 @@ a {
 .action--primary {
   flex: 1;
   justify-content: center;
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--gradient-violet);
+  border-color: transparent;
   color: var(--color-accent-ink);
   font-weight: 600;
+  box-shadow: var(--glow-violet);
 }
 
 .action--primary:hover {
-  background: var(--color-accent-hover);
-  border-color: var(--color-accent-hover);
+  filter: brightness(1.1);
 }
 
 /* Chargers */
@@ -1688,7 +1749,7 @@ a {
 }
 
 .badge--match {
-  border-color: rgba(197, 242, 92, 0.55);
+  border-color: rgba(139, 92, 246, 0.6);
   background: var(--color-accent-soft);
   color: var(--color-accent-text);
 }
@@ -1792,8 +1853,8 @@ a {
   top: -4px;
   bottom: -4px;
   width: 1px;
-  background: var(--color-text);
-  opacity: 0.6;
+  background: var(--color-accent-hover);
+  opacity: 0.9;
 }
 
 .chart__axis {
@@ -1859,8 +1920,8 @@ a {
 .now-key {
   width: 1px;
   height: 10px;
-  background: var(--color-text);
-  opacity: 0.6;
+  background: var(--color-accent-hover);
+  opacity: 0.9;
 }
 
 /* Laptops */

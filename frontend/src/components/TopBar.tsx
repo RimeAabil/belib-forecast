@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { formatTime } from "../lib/api";
 import { useLang } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
-import { BoltIcon, MoonIcon, SunIcon } from "./Icons";
+import { BrandIcon, MoonIcon, SunIcon } from "./Icons";
 
 type LiveProps = { updatedAt: Date | null; refreshing: boolean; error: string | null };
 
@@ -58,7 +58,7 @@ export default function TopBar({ search, ...live }: LiveProps & { search: ReactN
     <header className="topnav">
       <div className="brand">
         <span className="brand__mark" aria-hidden="true">
-          <BoltIcon size={17} />
+          <BrandIcon size={19} />
         </span>
         <span className="brand__name">
           Belib'<span className="brand__suffix"> Forecast</span>

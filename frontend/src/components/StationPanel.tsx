@@ -1,6 +1,6 @@
 // Details of the selected station, in the order a driver decides:
 // free now, chances on arrival (15, 30, 60 min), how to get there, chargers, reliability, best times.
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import type { Arrival, Station } from "../lib/api";
 import type { Horizon } from "../lib/hooks";
 import { formatPct, useLang } from "../lib/i18n";
@@ -201,22 +201,30 @@ function Horizons(p: Props & { filtered: boolean }) {
   );
 }
 
-// A thin progress ring with the percentage in the middle
+// A thin violet progress ring with the percentage in the middle
+// (the word under it carries the availability colour)
 function Ring({ value }: { value: number | undefined }) {
   const { lang } = useLang();
+  const gradient = useId();
   const r = 26;
   const c = 2 * Math.PI * r;
-  const tone = forecastTone(value);
   return (
     <span className="ring" aria-hidden="true">
       <svg viewBox="0 0 64 64" width="64" height="64">
+        <defs>
+          <linearGradient id={gradient} x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stopColor="#c4b5fd" />
+            <stop offset="55%" stopColor="#a855f7" />
+            <stop offset="100%" stopColor="#7c3aed" />
+          </linearGradient>
+        </defs>
         <circle className="ring__track" cx="32" cy="32" r={r} />
         <circle
           className="ring__value"
           cx="32"
           cy="32"
           r={r}
-          stroke={TONE_COLOR[tone]}
+          stroke={`url(#${gradient})`}
           strokeDasharray={c}
           strokeDashoffset={value === undefined ? c : c * (1 - value)}
         />

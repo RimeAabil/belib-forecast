@@ -15,7 +15,7 @@ export function useTheme() {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     // Browser bar colour on phones follows the theme
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f5f6f4" : "#0a0c0f");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f7f5fc" : "#100b1d");
   }, [theme]);
 
   const toggle = () =>
