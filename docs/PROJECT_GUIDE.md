@@ -3,7 +3,7 @@
 A complete explanation of the project: what it does, how every part works, why each decision was made, what the data shows, and what went wrong along the way.
 Written as the reference for the README, the portfolio case study and the blog posts.
 
-**Status:** 31 Dec 2026 · collection, database, API, map, Docker, tests and CI working · project redefined around drivers' needs (v2) · charger details, reliability, best times and place search on the map · arrival model with station habits, tracked in MLflow · model retrained every night on all the data and published to Postgres · **online at https://belib-forecast.onrender.com** (monitoring next).
+**Status:** 31 Dec 2026 · collection, database, API, map, Docker, tests and CI working · project redefined around drivers' needs (v2) · charger details, reliability, best times and place search on the map · arrival model with station habits, tracked in MLflow · model retrained every night on all the data and published to Postgres · **online at https://belib-forecast.onrender.com** · monitoring page at `/monitoring` · midnight-violet design with light and dark themes, French and English · new name and logo in progress (`VISUAL_IDENTITY.md`).
 
 ---
 
@@ -29,12 +29,13 @@ Written as the reference for the README, the portfolio case study and the blog p
 18. [Serving the forecasts](#18-serving-the-forecasts)
 19. [Organising the code](#19-organising-the-code)
 20. [Deploying online](#20-deploying-online)
-21. [Security and secrets](#21-security-and-secrets)
-22. [Problems met and how they were solved](#22-problems-met-and-how-they-were-solved)
-23. [What comes next](#23-what-comes-next)
-24. [Lessons learned](#24-lessons-learned)
-25. [Material for blog posts](#25-material-for-blog-posts)
-26. [Glossary](#26-glossary)
+21. [Monitoring the pipeline and the model](#21-monitoring-the-pipeline-and-the-model)
+22. [Security and secrets](#22-security-and-secrets)
+23. [Problems met and how they were solved](#23-problems-met-and-how-they-were-solved)
+24. [What comes next](#24-what-comes-next)
+25. [Lessons learned](#25-lessons-learned)
+26. [Material for blog posts](#26-material-for-blog-posts)
+27. [Glossary](#27-glossary)
 
 ---
 
@@ -42,7 +43,7 @@ Written as the reference for the README, the portfolio case study and the blog p
 
 **What it is.** A web application that helps electric-car drivers in Paris answer one question: **"Where can I find a charger that works for my car, when I get there?"** It shows the 399 Belib' charging stations on a live map, with each station's power and connectors, its reliability and its best times to charge, and it forecasts the chance of a free charger when the driver arrives (in 15, 30 or 60 minutes).
 
-**Where to see it.** https://belib-forecast.onrender.com (free hosting: the first visit after a quiet period can take about a minute).
+**Where to see it.** https://belib-forecast.onrender.com (free hosting: the first visit after a quiet period can take about a minute). The health of the pipeline and the model is at https://belib-forecast.onrender.com/monitoring.
 
 **Why it exists.** It is a learning project to practise web development and MLOps on a real problem, end to end: collecting data, storing it, serving it through an API, showing it in a web interface, packaging and testing everything, and finally training, serving and monitoring a model.
 
@@ -150,7 +151,8 @@ Browser (React + Leaflet map, Render static site)
    └─▶ FastAPI (Render web service, Docker)
          ├─▶ live status: Paris open-data API (60-second cache)
          ├─▶ charger details, reliability, best times: Postgres (1-hour cache)
-         └─▶ forecasts: live status + serving tables + newest model (Postgres)
+         ├─▶ forecasts: live status + serving tables + newest model (Postgres)
+         └─▶ monitoring: model age, data freshness, scores of every training (60-second cache)
 ```
 
 **Why separate pipelines.** Each one has a different job and a different rhythm. Collection must be frequent so no change is missed. Loading the database and computing statistics can be hourly, because history does not need to be up to the minute. Training is slower still: a model is rebuilt when there is enough new data to matter. Serving happens whenever someone opens the map. Separating them means one can fail without breaking the others: if the database is down, collection continues; if collection stops for half an hour, the map still shows live data.
@@ -170,7 +172,7 @@ belib-forecast/
 ├── scripts/                 explore.py, explore_static.py
 ├── sql/                     schema.sql
 ├── src/belib_forecast/      config.py, db.py, features.py, ingest/, stats/, ml/, api/ (section 19)
-├── tests/                   pytest suite (64 tests)
+├── tests/                   pytest suite (72 tests)
 ├── compose.yaml
 ├── Dockerfile
 ├── pyproject.toml           dependencies and commands
@@ -369,10 +371,11 @@ def list_stations(): ...
 | `GET /points/{id_pdc}` | Paris API | One point, or 404 |
 | `GET /stats` | Paris API | Count of points by status |
 | `GET /arrondissements` | Paris API | Free and total points per arrondissement |
-| `GET /stations?min_power=&connector=` | Paris API + Postgres | Points grouped by address (399 stations), with power, connectors, free fast chargers and reliability; optional filters |
+| `GET /stations?min_power=&connector=` | Paris API + Postgres | Points grouped by address (399 stations), with power, connectors, free fast chargers and reliability; optional filters; `connector` can be repeated to accept several |
 | `GET /stations/profile?adresse=...` | Postgres | Chance of a free charger by hour, weekdays and weekend |
 | `GET /forecast?horizon=15\|30\|60` | Paris API + Postgres + model | Chance of a free charger at each station at arrival (section 18) |
 | `GET /model` | Postgres or `models/` | The model in use, the data it learned from, and its evaluation scores |
+| `GET /monitoring` | Model in use + Postgres + Paris API | Alerts, model age, data freshness, live feed status, scores of every nightly training (section 21) |
 | `GET /stations/activity?adresse=...` | Postgres | Average arrivals per hour (first history endpoint, no longer used by the map) |
 
 ### 8.3 Caching and graceful degradation
@@ -423,9 +426,13 @@ The page has two parts: a sidebar (search, arrival time, filters, details) and a
 - **Refresh:** the map reloads the stations every minute without reloading the page.
 - **Search:** an address, a place or a station, or the device's location. The sidebar then lists the 6 closest stations, with straight-line distance and walking time. Addresses come from the IGN Géoplateforme service, called directly by the browser.
 - **Arrival time:** Now, in 15 min, in 30 min, in 1 hour; the colours then show the chance of a free charger at arrival (section 18.6).
-- **Filters:** connector type, and "Fast only (43 kW+)".
+- **Filters:** one or several connector types (a station counts if a point has any of them), and "Fast only (43 kW+)".
 - **Overview (nothing selected):** key figures for Paris and the best options for the chosen arrival time.
-- **Station panel (a station selected):** the forecast or the live count; points available, charging and out of service; maximum power, connectors and free fast chargers; reliability; and the chance of a free charger by hour, with weekday and weekend tabs (section 16).
+- **Station panel (a station selected):** the forecast or the live count, with rings for 15, 30 and 60 minutes; points available, charging and out of service; maximum power, connectors and free fast chargers; reliability; the chance of a free charger by hour, with weekday and weekend tabs (section 16); and three actions: directions in Google Maps, directions in Waze, and copy a link to the station.
+- **Favourites:** a star saves a station in the browser; favourites appear first in the overview. There are no accounts: nothing about the visitor is stored on the server.
+- **Shareable links:** the selected station is kept in the address (`?station=...`), so a link opens the map on that station.
+- **Languages and themes:** French or English, dark or light; both choices are saved in the browser, and the first visit follows the device's light or dark setting.
+- **Monitoring:** a small icon in the top bar opens the monitoring page (section 21).
 
 ### 9.3 How it works
 
@@ -436,6 +443,13 @@ The page has two parts: a sidebar (search, arrival time, filters, details) and a
 - **`encodeURIComponent`** and **`URLSearchParams`** make addresses and filter values safe to put in a URL.
 - **Changing a filter** triggers a new request with the filter values; the regular refresh keeps them.
 - **The TypeScript types mirror the Pydantic models**, so renaming a field in the API shows every place in the frontend that breaks.
+- **Preferences live in the browser:** theme, language and favourites are saved in `localStorage`; the selected station is kept in the address with `history.replaceState`, which changes the address without filling the back button.
+- **Texts in two languages** come from one dictionary per language, chosen through a React context; numbers are formatted per language (`34 %` and `0,024` in French).
+- **Two pages, one app:** the code shows the monitoring page when the address is `/monitoring` and the map otherwise, without a router library.
+
+### 9.4 Look and feel
+
+A dark, map-first interface in midnight violet. Violet marks the brand, selections and forecasts; green, amber and rose are kept for availability, so a colour on the map always answers the driver's question. The OpenStreetMap tiles are darkened with a CSS filter and tinted violet by a layer placed between the tiles and the pins, so the pins keep their true colours. A light theme mirrors the dark one, and a small script in `index.html` applies the saved theme before the page draws, so there is no flash. Colours, type, components, the monitoring page's design and the brand work in progress are described in `docs/VISUAL_IDENTITY.md`.
 
 ---
 
@@ -474,7 +488,7 @@ Running the app took two terminals, uv, Node and the right commands. With Docker
 
 ### 11.1 The test suite
 
-`tests/` contains 64 tests written with pytest (17 at first, on 29 Nov). They never call the real Paris API or the real database: **`monkeypatch`** replaces the data source with fake data defined once in `tests/conftest.py`. Tests run in a few seconds, work offline and do not depend on any external service.
+`tests/` contains 72 tests written with pytest (17 at first, on 29 Nov). They never call the real Paris API or the real database: **`monkeypatch`** replaces the data source with fake data defined once in `tests/conftest.py`. Tests run in a few seconds, work offline and do not depend on any external service.
 
 **Collector (6 tests):** the first run records every point; a second run with the same data adds nothing (idempotency); a status change is recorded exactly once; output files are sorted; a network error is logged rather than raised; a real bug crashes rather than being hidden.
 
@@ -491,6 +505,8 @@ Added with v2 and the model:
 - **Serving inputs (2 tests):** habits exclude today; the nightly update does not reset a point's start time.
 - **Model storage (3 tests + 4 API tests):** the right overall scores are stored; a model still works after its round trip through the database; the API prefers the database model, falls back to the local file, checks at most once an hour; `/model` answers.
 - **Live forecasts (4 tests + 3 API tests):** live charging times ignore the nightly update and follow real changes; habits are attached and broken stations left out; forecasts work with empty tables; the model receives the training columns in order with the saved categories; `503` without a model, one probability per station, `422` for other horizons.
+- **Several connectors (3 API tests):** two connectors keep the points that have either; points with neither are excluded; an unknown connector in the list returns `422`.
+- **Monitoring (5 API tests):** a healthy pipeline raises no alert and returns the history oldest first, with `NaN` scores turned into `null`; an old model and old data raise their two alerts; a missing model and an unreachable database are reported; a live feed that does not answer is reported; without a database the page still works.
 
 Each test follows the same structure: prepare a situation, run the code, check the result.
 
@@ -957,13 +973,61 @@ The code did not change; only its configuration did, exactly as with Docker (sec
 - **A missing system library.** The first deploy crashed at start with `libgomp.so.1: cannot open shared object file`. LightGBM loads the OpenMP library (`libgomp`) to use several CPU cores. It was installed on the laptop, so the problem never appeared there, but the `python:3.12-slim` image does not include it. One line in the Dockerfile installs it (`apt-get install libgomp1`).
 - **A training job that never ran.** Online, `/model` showed a model from 23 Dec, eight days old. The workflow had run only once, by hand: the cron-job.org job existed, with the right address and schedule, but its "Enable job" switch was off. Nothing turned red, because a job that is never started cannot fail, and the app kept answering with the old model. Once the job was enabled and tested, a new model was published; the API picked it up after a restart instead of waiting for its hourly check.
 
-The second problem is the stronger lesson: the most dangerous failures are the silent ones. Monitoring must check the outcome (the age of the served model), not only that each piece exists.
+The second problem is the stronger lesson: the most dangerous failures are the silent ones. Monitoring must check the outcome (the age of the served model), not only that each piece exists. Section 21 describes the monitoring page built for that.
 
 ### 20.5 The model trained on 31 Dec
 
 Data up to 31 Dec 08:45 UTC, evaluated on 20–31 Dec: Brier 0.0241, AUC on full stations 0.73. The score is much lower than on 18 Dec (0.0411), but not because the model got better: the holiday test period has fewer drivers, so free chargers are easier to predict for every method. As in section 18.9, the line to watch is the gap with the simple rules on the same period.
 
-## 21. Security and secrets
+### 20.6 Opening `/monitoring` directly
+
+The map is a single-page app: the static site contains only `index.html` and its assets. Opening `/monitoring` online first answered "Not Found", because no file has that name. A **rewrite rule** on the static site (`/*` → `/index.html`, action Rewrite) fixes it: any address that is not a real file is answered with `index.html`, the address stays `/monitoring`, and the app reads it and shows the monitoring page. A redirect would not work: the address would change to `/index.html` and the app could no longer tell which page was asked for. Real files are always served first, so the rule never hides the scripts, styles or favicon.
+
+---
+
+## 21. Monitoring the pipeline and the model
+
+On 31 Dec, the 23–31 Dec training gap showed that nothing in the system noticed a problem by itself. The monitoring page answers two questions every time it is opened: **is anything broken?** and **is the model still worth it?**
+
+### 21.1 One endpoint: `GET /monitoring`
+
+The API gathers everything the page needs in one response:
+
+| Part | Source | Alert |
+|---|---|---|
+| Model in use: training time, age, data used, evaluation scores | The model the API has loaded | No model; model older than **36 hours** (one missed night plus a margin) |
+| Data freshness: newest collector run in Postgres, runs and new events in the last 24 hours, last error | `runs` table | Newest data older than **2 hours** (loading is hourly); database unreachable |
+| Live feed: does the Paris API answer, how many points | The API's one-minute cache | Feed not answering |
+| Quality over time: each training's Brier score for LightGBM and the two rules, AUC, rows, trees | `model_versions` table (latest 90 trainings) | None: read by a person |
+
+Database results are kept for 60 seconds, so reloading the page never keeps Neon awake. A score that cannot be computed (an AUC with a single class) is stored as `NaN`, which JSON cannot carry; it is sent as `null` and shown as a dash.
+
+Thresholds come from the schedules plus a margin. Too tight, and every small delay raises a false alarm; too loose, and a real stop goes unnoticed for a day.
+
+### 21.2 The page
+
+The page at `/monitoring` is part of the same React app, in both languages and both themes. It reads like a short report:
+
+1. **A verdict in one sentence:** "Everything is running. The model in use was trained 9 hours ago, and the newest data arrived 23 minutes ago." When something fails, it names the checks: "2 checks need attention: the model and the data."
+2. **The quality chart**, the main element. Its title is the finding, written from the data, for example "On its latest test days, the model's error was 1% lower than the best simple rule." Each training sits at its real date, so a missing night shows as a gap. The **band between the model line and the better rule is shaded**: violet where the model is better, rose where it is worse. That band is what the model adds.
+3. **Three checks** in a narrow column: model, data (with the runs of the last 24 hours against the 288 expected), live feed. A failing check says what to do, for example which job to look at on cron-job.org and in GitHub Actions.
+4. **A training log:** each night's scores for the model and both rules, the gain, the AUC, the rows and the trees. Clicking a row selects that night on the chart, and hovering the chart highlights the row.
+
+It refreshes every minute. The design deliberately avoids the usual dashboard kit (identical cards, an icon in every block, gradients, glows): hierarchy comes from type and spacing, and violet appears only for the model.
+
+### 21.3 What it showed on day one
+
+With real data on 31 Dec: three trainings stored (18, 23 and 31 Dec), the gap of the disabled nights visible, 284 of 288 collector runs in the last 24 hours, and a model only **1% better than the history rule** on the holiday test period (3–4% on the earlier runs). With fewer drivers, a station's habits explain almost everything; whether the lead comes back in January is the next thing to watch.
+
+### 21.4 Limits
+
+- The page shows problems only when someone opens it; no email or message is sent yet.
+- The data check sees new collector runs only after the hourly load, so a stopped collector is noticed after about 2 hours, not 15 minutes.
+- Live forecasts are not yet compared with what actually happened.
+
+---
+
+## 22. Security and secrets
 
 **Secrets in this project:** the GitHub token used by cron-job.org, and the database connection strings.
 
@@ -984,7 +1048,7 @@ Data up to 31 Dec 08:45 UTC, evaluated on 20–31 Dec: Brier 0.0241, AUC on full
 
 ---
 
-## 22. Problems met and how they were solved
+## 23. Problems met and how they were solved
 
 Each problem taught something specific.
 
@@ -1017,30 +1081,36 @@ Each problem taught something specific.
 | The nightly model was 8 days old | The cron-job.org training job had been created disabled | Enabled it and ran a test | A job that never starts raises no error: monitor the outcome |
 | The new model did not appear in `/model` | The API checks for a new model at most once an hour | Restart the service, or wait | Know the delays built into your own system |
 | Old documentation copied by mistake | The browser named the new downloads `PROGRESS(2).md`; the copy command took the old `PROGRESS.md` | Checked the "Last update" line, copied the right files, cleared old copies | Verify what was copied, not just that the command ran |
+| Build error "Property 'search' is missing" | Only some of the redesign files had been copied; the old `App.tsx` did not match the new top bar | Copied the complete set of files | Files changed together must be copied together |
+| `/monitoring` answered "Not Found" online | The static site has no file called `monitoring` | Rewrite rule `/*` → `/index.html` | A single-page app needs its host to send every page address to `index.html` |
+| `address already in use` when starting the API | An old API process still held port 8000 | `fuser -k 8000/tcp`, then start again | Stop old servers before starting new ones |
+| Ruff flagged `.replace("Z", "+00:00")` | Since Python 3.11, `fromisoformat` reads the "Z" itself | Removed the replacement | Linters also teach what the language now does for you |
 
 ---
 
-## 23. What comes next
+## 24. What comes next
 
-### 23.1 Models
+### 24.1 Models
 - **More data:** several weekends, so the model can learn weekend behaviour, and longer station habits.
 - **Charger power as a feature:** a 50 kW point frees up faster than a 7 kW one.
 - **Forecasts that respect the filters** (connector, fast chargers).
 - **Wait or leave?** A second model for full stations, estimating the time until a charger frees up (step 20).
 - **Faster dataset building:** compute the features once and attach the three targets, instead of rebuilding everything per horizon.
 
-### 23.2 Serving and production (step 21)
+### 24.2 Serving and production (step 21)
 - **Refuse a bad nightly model:** keep the previous one if the new evaluation does not beat the simple rules.
-- **Live evaluation:** each forecast compared automatically with what actually happened; calibration checked (does "70%" come true about 70% of the time?).
-- **Monitoring page:** forecast quality over time, data freshness, collector health; alerts when the last collection is more than 15 minutes old or the last load more than 2 hours old.
-- **Model age alert:** warn when the served model is more than 36 hours old (the 23–31 Dec gap went unnoticed).
-- **Page title and description** of the map (still the default "frontend").
+- **Live evaluation:** each forecast compared automatically with what actually happened; calibration checked (does "70%" come true about 70% of the time?), shown on the monitoring page.
+- **Pushed alerts:** send an email or message when a check fails, instead of waiting for someone to open the monitoring page; detect a stopped collector within 15 minutes.
+- **Watch the model's lead after the holidays:** about 1% over the history rule on 20–31 Dec.
 - **A read-only database user** for the API.
 - **User research:** short conversations with electric-car drivers about which features they would use.
 
+### 24.3 Identity
+- **Choose the wordmark** among the three options and apply the new name (working name LIBRE) and the cursive-L logo: page title, top bar, favicon, social preview. The infrastructure keeps its names (`VISUAL_IDENTITY.md`, section 12).
+
 ---
 
-## 24. Lessons learned
+## 25. Lessons learned
 
 1. **Look at the data before writing code.** The first exploration shaped every later decision.
 2. **Store changes, not snapshots.** Event sourcing gives full history at a fraction of the storage.
@@ -1068,10 +1138,13 @@ Each problem taught something specific.
 24. **Generated models do not belong in Git.** Store them with their scores where the serving side can reach them, and publish on purpose.
 25. **Deploying reveals what the laptop hid.** A system library missing from the production image crashed the API at start.
 26. **Silent failures are the dangerous ones.** A disabled scheduler raised no error for eight days; check the outcome, not just the setup.
+27. **Monitor the gap, not the score.** A quieter test period lowered every score; only the gap with a simple rule said that the model's lead had shrunk to 1%.
+28. **A monitoring page answers in order of urgency.** First "is anything broken?", then "is the model still worth it?", then the details.
+29. **Borrowing a brand has a cost.** The project's name used the City's network brand, and the first replacement already existed in the same field: check names before designing a logo.
 
 ---
 
-## 25. Material for blog posts
+## 26. Material for blog posts
 
 ### Possible series
 
@@ -1089,7 +1162,8 @@ Each problem taught something specific.
 12. **"From notebook to map: serving a model without lying to it."** Training/serving skew, the 03:35 trap, precomputed serving tables, the arrival-time selector.
 13. **"A model that learns every night, for free."** Evaluation vs production model, why models stay out of Git, Postgres as a small model store, hot reload in the API.
 14. **"Shipping an ML app for €0."** Render, Neon and GitHub Actions; build-time vs run-time configuration; the missing `libgomp`; the training job that was off for eight days.
-15. **"Retrospective."** What worked, what broke, what I would do differently.
+15. **"Is anything broken, and is the model still worth it?"** A monitoring page for a one-person ML system: outcome checks, freshness thresholds, and a chart that shades what the model adds over a simple rule.
+16. **"Retrospective."** What worked, what broke, what I would do differently.
 
 ### Strong hooks and numbers
 
@@ -1110,6 +1184,7 @@ Each problem taught something specific.
 - Retrained every night on 2.5 million rows, in 15 seconds, on a free GitHub machine.
 - Live for €0: map, API, database and three scheduled jobs on free plans.
 - One switch left off: eight days without a new model, and no error anywhere.
+- Over the holidays, the model beat the simple history rule by only 1%.
 
 ### Visuals to use
 
@@ -1127,7 +1202,7 @@ Each problem taught something specific.
 
 ---
 
-## 26. Glossary
+## 27. Glossary
 
 | Term | Meaning |
 |---|---|
@@ -1153,6 +1228,7 @@ Each problem taught something specific.
 | **Entry point (command)** | A short command declared in `pyproject.toml` that runs a Python function |
 | **Event sourcing** | Storing every change and rebuilding state by replaying them |
 | **Feature** | An input of a model, describing the situation |
+| **Freshness** | How recent the newest data is; an alert fires when it is older than a threshold |
 | **Fixture (pytest)** | A ready-made ingredient passed to tests (fake data, a temporary folder) |
 | **Git scraping** | Collecting data on a schedule and committing it to a Git repository |
 | **Graceful degradation** | Serving the last known data when a source fails |
@@ -1166,9 +1242,11 @@ Each problem taught something specific.
 | **In-sample leak** | A feature computed from the same rows it describes, so it partly contains their answer |
 | **Index (database)** | A structure that lets the database find rows without scanning the table |
 | **Least privilege** | Giving each component only the access it needs |
+| **localStorage** | Small key–value storage kept by the browser for one site; used for preferences |
 | **Log loss** | A probability score that punishes confident mistakes very hard |
 | **MLflow** | A tool that records the parameters, scores and files of each training run |
 | **Model version** | One stored training run of a model, with its scores, so it can be compared or restored |
+| **Monitoring** | Checking continuously that a system works and that its results stay good |
 | **Monkeypatch** | Temporarily replacing a function or value during a test |
 | **Multi-stage build** | A Dockerfile that builds in one image and ships only the result in another |
 | **Orphan branch** | A Git branch with no shared history with the others |
@@ -1179,8 +1257,10 @@ Each problem taught something specific.
 | **Production model** | The model actually served, trained on all the data with the evaluated method |
 | **Pydantic model** | A Python class describing and validating data shapes |
 | **Retraining** | Rebuilding a model regularly with the newest data |
+| **Rewrite rule** | A host setting that answers some addresses with another file without changing the address; lets a single-page app open on any page |
 | **Scale to zero** | A database that sleeps when unused and costs no compute |
 | **Serving** | Using a trained model to answer live requests |
+| **Single-page app** | A web app made of one HTML page whose code shows different pages depending on the address |
 | **Static site** | A site made only of files built once, served without running server code |
 | **Staging table** | A temporary table used to load data before moving it into the real one |
 | **Target** | What a model predicts |

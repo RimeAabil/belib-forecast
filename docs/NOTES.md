@@ -282,6 +282,19 @@ Data window: Wed 25 Nov 18:30 → Mon 30 Nov 09:15 (about 4.6 days, one full wee
 | 31 Dec | `libgomp1` installed in the API image | LightGBM loads the OpenMP library at import; the slim image lacks it |
 | 31 Dec | Map built with `VITE_API_URL` pointing to the public API; `CORS_ORIGINS` set to the map's public address | Build-time vs run-time configuration, as in Docker |
 | 31 Dec | The free API's sleep accepted | A one-minute first load is fine for a portfolio project; the map itself is always on |
+| 31 Dec | Dark midnight-violet interface, violet as the brand colour; green, amber and rose kept for availability only | A distinctive identity in which a colour on the map always means availability (see `VISUAL_IDENTITY.md`) |
+| 31 Dec | Light and dark themes; first visit follows the device setting; choice saved in the browser; theme set by a small script before the page draws | Comfortable in daylight and at night, without a flash of the wrong theme |
+| 31 Dec | French and English interface, chosen with a switch and saved in the browser | The users are in Paris; the code and documentation stay in English |
+| 31 Dec | Favourites saved in the browser (`localStorage`), without accounts | No login, no personal data on the server; enough for a single device |
+| 31 Dec | Shareable station links (`?station=...`) kept in the address with `history.replaceState` | A station can be sent or bookmarked; the back button is not filled with entries |
+| 31 Dec | Directions through Google Maps and Waze links | No routing service or API key; drivers already use these apps |
+| 31 Dec | Several connectors at once (`connector` repeated in the query); a point matches if it has any of them | A driver's car can accept several connectors; "all connectors" stays the default |
+| 31 Dec | `GET /monitoring`: one read-only endpoint that returns model age, data freshness, live feed status, alerts and the scores of every nightly training; database results cached 60 seconds | One request for the page; the database is asked at most once a minute |
+| 31 Dec | Alert thresholds: model older than 36 hours, newest data older than 2 hours | Training runs every night and loading every hour; these margins avoid false alarms from small delays |
+| 31 Dec | Undefined scores (`NaN`, an AUC with one class) sent as `null` | JSON cannot carry `NaN`; the page shows a dash |
+| 31 Dec | Monitoring page designed as a report: a verdict sentence, the quality chart with the model's gap over the best rule shaded, three checks, a training log | The person running the system first needs "is anything broken?", then "is the model still worth it?" |
+| 31 Dec | Two pages in one app, chosen from the address (`/` or `/monitoring`), with a rewrite rule `/*` → `/index.html` on the static site | No router library for two pages; the rewrite lets `/monitoring` open directly |
+| 31 Dec | The visible brand may change (working name LIBRE); repository, Render services, addresses and Python package keep their names | "Belib'" is the City of Paris network's brand; renaming the infrastructure would break links and jobs for no benefit |
 
 ---
 
@@ -416,6 +429,13 @@ The design-decisions table above records each decision in one line. This section
 - **Choice:** the station list refreshes every minute; each station's profile loads only when its popup opens and is cached for the visit; requests are cancelled with `AbortController` when a popup closes.
 - **Why:** a few small requests instead of 399 at page load; no updates to closed popups.
 
+#### Preferences in the browser, state in the address
+- **Choice:** theme (`belib-theme`), language (`belib-lang`) and favourites (`belib-favourites`) are saved in `localStorage`; the selected station is kept in the address (`?station=...`).
+- **Alternatives:** user accounts and a server-side database of preferences.
+- **Why:** no login, no personal data stored by the project, nothing to secure; a link is enough to share a station.
+- **Trade-offs:** preferences stay on one browser and one device; clearing the browser data removes them.
+- **Revisit when:** drivers want their favourites on several devices.
+
 ### Packaging, quality and automation
 
 #### uv for Python environments
@@ -520,6 +540,31 @@ The design-decisions table above records each decision in one line. This section
 #### Same Docker image as locally
 - **Why:** the image already ran with Docker Compose, so production runs the same code and dependencies. The only addition was `libgomp1`, missing from the slim image and invisible on the laptop.
 
+#### A rewrite rule for the static site
+- **Choice:** on Render, `/*` is rewritten to `/index.html` (not redirected).
+- **Why:** the static site only contains `index.html` and its assets; without the rule, `/monitoring` answers "Not Found". A rewrite keeps the address in the browser, so the app can read it and show the right page; real files are still served first.
+- **Trade-offs:** a wrong address shows the map instead of a 404 page.
+
+### Monitoring
+
+#### One endpoint for the monitoring page
+- **Choice:** `GET /monitoring` gathers, in one response, the model in use and its age, the freshness of the data in Postgres (from the `runs` table), the live feed's status, the list of alerts, and the scores of the latest 90 trainings (from `model_versions`).
+- **Alternatives:** several small endpoints; a dashboard tool (Grafana) reading the database directly; an external uptime service.
+- **Why:** the page needs everything at once; the API already holds the model and the database connection; no extra service to host. The query results are cached for 60 seconds, so refreshing the page never keeps the database awake.
+- **Trade-offs:** the page only shows a problem when someone opens it; nothing is pushed by email or message yet.
+- **Revisit when:** problems must be noticed without opening the page; then add an alert sent by a scheduled job.
+
+#### What is checked, and the thresholds
+- **Model:** age of the model in use; alert after 36 hours (one missed night plus margin). This is the check that would have caught the 23–31 Dec gap.
+- **Data:** age of the newest collector run loaded into Postgres; alert after 2 hours (loading is hourly). The page also shows the runs of the last 24 hours against the 288 expected (one every 5 minutes).
+- **Database and live feed:** an alert if either cannot be reached.
+- **Quality:** each night's Brier score for LightGBM and the two rules, on days the evaluation model had not seen. The gap with the better rule is the line to watch, because a quieter test period lowers every score.
+
+#### The monitoring page
+- **Choice:** a page of the same React app, at `/monitoring`, laid out as a short report rather than a dashboard of cards.
+- **Why:** answers the first question in one sentence, keeps the chart as the main element, and lets details (the training log) wait below. The shaded band between the model and the better rule shows what the model adds; it turns rose on any night the model does worse.
+- **Trade-offs:** another page to maintain in two languages and two themes.
+
 ### Code organisation
 
 #### Package organised by pipeline stage, shared `config.py` and `db.py`
@@ -619,7 +664,9 @@ The design-decisions table above records each decision in one line. This section
 - [x] How often should the model be retrained? Every night at 04:20 Paris (18 Dec)
 - [ ] Should a nightly model be refused automatically if its evaluation is worse than the simple rules?
 - [ ] Can forecasts respect the connector and fast-charger filters?
-- [ ] Should the app or an alert warn when the served model is more than 36 hours old?
+- [x] Should the app or an alert warn when the served model is more than 36 hours old? Yes: the monitoring page shows an alert after 36 hours (31 Dec); a pushed alert (email or message) is still open
+- [ ] Does the model keep a clear lead over the history rule after the holidays? (about 1% on 20–31 Dec, 3–4% before)
+- [ ] Should alerts be pushed (email, message) instead of waiting for someone to open the monitoring page?
 - [ ] Is the one-minute wake-up of the free API acceptable for visitors, or worth a paid instance later?
 
 ---
@@ -656,12 +703,14 @@ cron-job.org
 Local runs: belib-train ~/projects/belib-data → models/ and MLflow (mlflow.db)
 
 Serving (on request) — online on Render since 31 Dec
-React map (Render static site) → FastAPI (api/main.py, Render web service, Docker)
+React map and monitoring page (Render static site) → FastAPI (api/main.py, Render web service, Docker)
   → live status: Paris open-data API (60 s cache)
   → specs, reliability, profiles: Postgres (pooled URL, 1-hour cache)
   → forecasts (/forecast): live status + point_last_change + station_habits
       → ml/predict.py (training functions) → newest model from model_versions
         (checked every hour; models/ as fallback)
+  → monitoring (/monitoring): model age + runs + model_versions scores + live feed
+      (database results cached 60 s)
 ```
 
 ### Database tables (Postgres on Neon)
@@ -717,7 +766,7 @@ belib-forecast/
 │   ├── stats/                      station_stats.py (reliability, profiles, habits, last changes)
 │   ├── ml/                         train.py, predict.py (live forecasts), model_store.py (models in Postgres)
 │   └── api/                        main.py (endpoints), schemas.py (response models)
-├── tests/                          conftest.py + one test file per module (64 tests)
+├── tests/                          conftest.py + one test file per module (72 tests)
 ├── .pre-commit-config.yaml         checks run on every commit
 ├── compose.yaml
 ├── Dockerfile
@@ -735,6 +784,8 @@ Not committed: `.env`, `data/`, `models/`, `mlflow.db`, `mlruns/`, `mlartifacts/
 | Development: API | `uv run fastapi dev src/belib_forecast/api/main.py` | http://127.0.0.1:8000 (docs: `/docs`) |
 | Development: frontend | `cd frontend && npm run dev` | http://localhost:5173 |
 | Online | https://belib-forecast.onrender.com (API: https://belib-forecast-api.onrender.com, docs at `/docs`) | — |
+| Monitoring page | Same as the map, at `/monitoring` | http://localhost:5173/monitoring, online at https://belib-forecast.onrender.com/monitoring |
+| Free port 8000 (an old API still running) | `fuser -k 8000/tcp` | — |
 | Docker: whole app | `docker compose up --build` (stop the development API first: same port 8000) | http://localhost:8080 (API on port 8000) |
 | Notebook | `uv run jupyter lab` | http://localhost:8888 |
 | Load data into Postgres (manual) | `uv run belib-load-events ~/projects/belib-data` | — |
@@ -763,7 +814,7 @@ Not committed: `.env`, `data/`, `models/`, `mlflow.db`, `mlruns/`, `mlartifacts/
 | ruff check (lint) | pre-commit, CI | every commit, every push to `main` |
 | ruff format | pre-commit (fixes), CI (`--check`) | every commit, every push to `main` |
 | End-of-file, trailing whitespace, YAML, large files, private keys | pre-commit | every commit |
-| pytest (64 tests) | CI (and locally with `uv run pytest`) | every push to `main` |
+| pytest (72 tests) | CI (and locally with `uv run pytest`) | every push to `main` |
 | TypeScript check + frontend build | CI | every push to `main` |
 
 If pre-commit reports "files were modified by this hook": `git add -A`, then commit again.
@@ -786,10 +837,11 @@ Rules: never commit, paste in a chat or show in a screenshot; rotate immediately
 | `GET /points/{id_pdc}` | Paris API (cached 60 s) | One point, or 404 |
 | `GET /stats` | Paris API (cached 60 s) | Count of points by status |
 | `GET /arrondissements` | Paris API (cached 60 s) | Free and total points per arrondissement |
-| `GET /stations?min_power=&connector=` | Paris API (cached 60 s) + Postgres (1-hour cache) | Points grouped by address (399 stations), with power, connectors, free fast chargers and reliability; optional filters |
+| `GET /stations?min_power=&connector=` | Paris API (cached 60 s) + Postgres (1-hour cache) | Points grouped by address (399 stations), with power, connectors, free fast chargers and reliability; optional filters; `connector` can be repeated (a point matches if it has any of them) |
 | `GET /stations/profile?adresse=...` | Postgres | Chance of a free charger by hour, weekdays and weekend; 404 if no profile, 503 without database |
 | `GET /forecast?horizon=15\|30\|60` | Paris API + Postgres + model | Chance of a free charger at each working station in 15, 30 or 60 minutes; 503 without a model, 422 for other horizons |
 | `GET /model` | Postgres or `models/` | The model in use: training time, data used, source, evaluation scores; 503 without a model |
+| `GET /monitoring` | Model in use + Postgres (`runs`, `model_versions`, cached 60 s) + Paris API | Alerts, model health, data freshness, live feed status, scores of the latest 90 trainings (oldest first) |
 | `GET /stations/activity?adresse=...` | Postgres | Average arrivals per hour of the day; no longer used by the map (to remove) |
 
 Example: `curl -s -G http://localhost:8000/stations/profile --data-urlencode "adresse=19 Rue Tronchet 75008 Paris"`
@@ -802,6 +854,7 @@ Example: `curl -s -G http://localhost:8000/stations/profile --data-urlencode "ad
 
 ### Weekly check
 
+- https://belib-forecast.onrender.com/monitoring says "Everything is running" and shows one training per night (it covers most of the checks below)
 - `runs.csv` has recent rows, about every 5 minutes
 - the `error` column is empty
 - `n_new_events` is not stuck at 0
@@ -821,10 +874,16 @@ Known gaps: 25 Nov 17:21 → 19:25 UTC (setup); 29 Nov 03:01 → 03:31 UTC (GitH
 
 Known training gap: no model between 23 and 31 Dec (cron-job.org job created disabled).
 
-### Planned monitoring
+### Monitoring
 
-- Alert when the latest collector run is more than 15 minutes old.
-- Alert when the latest load into Postgres is more than 2 hours old.
-- Compare each served forecast with what actually happened; track Brier score over time.
-- Alert when the station statistics are more than 2 hours old.
+Done (31 Dec, monitoring page at `/monitoring`):
 - Alert when the served model is more than 36 hours old (the training gap of 23–31 Dec raised no error).
+- Alert when the newest data in Postgres is more than 2 hours old; collector runs of the last 24 hours shown against the 288 expected.
+- Alert when the database or the live feed cannot be reached; last collector error shown.
+- Brier score of every nightly training next to the two simple rules (quality over time).
+
+Planned:
+- Compare each served forecast with what actually happened; check calibration.
+- Alert when the station statistics are more than 2 hours old.
+- Alert within 15 minutes when collection stops (the database only sees new runs once an hour).
+- Push alerts (email or message) instead of waiting for someone to open the page.

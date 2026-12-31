@@ -6,7 +6,7 @@
 
 Belib' Forecast is a web app for electric-car drivers in Paris. It shows the roughly 400 stations of the public Belib' charging network on a live map, and predicts the chance of finding a free charger when you arrive, in 15, 30 or 60 minutes.
 
-**Live app: https://belib-forecast.onrender.com** (hosted on a free plan: the first visit after a quiet period can take about a minute while the API wakes up).
+**Live app: https://belib-forecast.onrender.com** (hosted on a free plan: the first visit after a quiet period can take about a minute while the API wakes up). Pipeline and model health: https://belib-forecast.onrender.com/monitoring
 
 It is also a learning project covering web development and MLOps end to end: collecting the data, storing it, analysing it, training and publishing a model, and serving it through an API and a map.
 
@@ -36,10 +36,15 @@ It is also a learning project covering web development and MLOps end to end: col
 |---|---|
 | What is free right now? | Live map, refreshed every minute |
 | Will a charger be free when I arrive? | Forecast for 15, 30 or 60 minutes ahead, as a percentage per station |
-| Which stations suit my car? | Filters by connector (Type 2, CCS, CHAdeMO, Type 3, domestic) and by fast chargers (43 kW or more) |
+| Which stations suit my car? | Filters by one or several connectors (Type 2, CCS, CHAdeMO, Type 3, domestic) and by fast chargers (43 kW or more) |
 | What is near my destination? | Search by address, place or station, or use your location, then see the 6 closest stations |
 | Is this station reliable? | Share of time its chargers were out of service over the last 7 days |
 | When is it easiest to charge here? | Chance of a free charger by hour, on weekdays and at weekends |
+| How do I get there? | Directions in Google Maps or Waze from the station panel, and a link to share the station |
+| Which stations do I use often? | Favourites, saved in the browser (no account needed) |
+| Is the system working, and is the model still worth it? | Monitoring page: model age, data freshness, live feed, and the model's quality against simple rules after every nightly training |
+
+The interface is available in French and English, in a dark or light theme.
 
 Forecasts cover *any* charger at a station. The connector and fast-charger filters apply to the live counts only, and the app says so.
 
@@ -58,7 +63,8 @@ The original question was "will a charger be free in 30 minutes?". The data show
 | Arrival forecasts (15, 30, 60 minutes) | Done |
 | Nightly training that publishes the model to Postgres | Done |
 | Public online deployment | Done: [belib-forecast.onrender.com](https://belib-forecast.onrender.com) |
-| Monitoring: forecasts compared with what really happened | Planned |
+| Monitoring page: model age, data freshness, quality over time | Done: [/monitoring](https://belib-forecast.onrender.com/monitoring) |
+| Monitoring: each forecast compared with what really happened | Planned |
 | "Wait or leave?" estimate for full stations | Planned |
 
 ## Run the project
@@ -153,12 +159,13 @@ The public app runs on [Render](https://render.com)'s free plan, as two services
 | Service | Render type | Settings |
 |---|---|---|
 | API | Web service, Docker (root `Dockerfile`), Frankfurt | Variables `DATABASE_URL`, `PORT=8000`, `CORS_ORIGINS=https://belib-forecast.onrender.com`; health check `/health` |
-| Map | Static site | Root directory `frontend`; build `npm ci && npm run build`; publish directory `dist`; variable `VITE_API_URL=https://belib-forecast-api.onrender.com` |
+| Map | Static site | Root directory `frontend`; build `npm ci && npm run build`; publish directory `dist`; variable `VITE_API_URL=https://belib-forecast-api.onrender.com`; rewrite rule `/*` → `/index.html` (Redirects/Rewrites, action Rewrite) |
 
 - The database stays on Neon and the scheduled jobs on GitHub Actions; Render only serves the app.
 - The API image installs `libgomp1`, the OpenMP library that LightGBM needs and that `python:3.12-slim` lacks.
 - The free web service sleeps after 15 minutes without requests and takes about a minute to wake up. When it wakes, it loads the newest model.
 - `VITE_API_URL` is fixed when the map is built, so changing it needs a new deploy. `CORS_ORIGINS` is read when the API starts and must match the map's address exactly, without a final slash.
+- The rewrite rule lets addresses such as `/monitoring` open the app: the static site only contains `index.html` and its assets, so any other path is answered with `index.html` and the app shows the right page. Real files are always served first.
 
 ## Commands
 
@@ -219,10 +226,11 @@ flowchart LR
 | Endpoint | Returns |
 |---|---|
 | `GET /health` | Whether the API is running |
-| `GET /stations?min_power=&connector=` | Stations with live counts, power, connectors and reliability |
+| `GET /stations?min_power=&connector=` | Stations with live counts, power, connectors and reliability; repeat `connector` to accept several (`&connector=Type 2&connector=CCS`) |
 | `GET /stations/profile?adresse=` | Chance of a free charger by hour, weekdays and weekends |
 | `GET /forecast?horizon=15\|30\|60` | Chance of a free charger at each station on arrival |
 | `GET /model` | Model in use, its training date and evaluation scores |
+| `GET /monitoring` | Pipeline health in one call: model age, data freshness, live feed, alerts, and the scores of every nightly training |
 | `GET /points?statut=&arrondissement=` | Individual charging points |
 | `GET /points/{id_pdc}` | One charging point |
 | `GET /stats` | Number of points by status |
@@ -252,6 +260,7 @@ The model is retrained every night; `/model` on the live API shows the latest tr
 
 - Most of the gain comes from knowing what usually happens: the lead over the historical rate is about 4%.
 - Full stations remain the hard case. The model's AUC there is 0.72, where 0.5 is a coin flip and 1 is perfect.
+- On the holiday test period of the 31 December run (20–31 December), the model's error was only about 1% lower than the historical rate (Brier 0.024 for both, rounded): with fewer drivers, habits explain almost everything. The monitoring page shows this gap after every nightly training.
 - Live forecasts are not yet checked against what actually happened.
 
 ## What the data shows
@@ -285,7 +294,7 @@ The first three have no schedule of their own: [cron-job.org](https://cron-job.o
 ## Tests and code quality
 
 ```bash
-uv run pytest                          # 64 tests, no network or database needed
+uv run pytest                          # 72 tests, no network or database needed
 uv run ruff check src/ tests/
 uv run ruff format --check src/ tests/
 uv run pre-commit install              # run the checks on every commit
@@ -332,6 +341,9 @@ npm run build                          # includes the TypeScript check
 | `/model` shows an old `trained_at` | The nightly cron-job.org job is disabled or failing, or the API has not checked for a new model yet (at most once an hour) |
 | The API crashes at start with `libgomp.so.1` | The Docker image lacks `libgomp1` (see Deployment) |
 | `{"detail":"Not Found"}` at the API's root address | Normal: the API has no page at `/`; use `/docs` |
+| `Not Found` when opening `/monitoring` on the online map | The static site's rewrite rule is missing (see Deployment) |
+| The monitoring page says the data could not be loaded | The free API is waking up; the page tries again every minute |
+| The monitoring page says the model is more than 36 hours old | A nightly training was missed: check the train job on cron-job.org and in the Actions tab |
 
 ## Documentation
 
@@ -341,6 +353,7 @@ npm run build                          # includes the TypeScript check
 | [PROJECT_V2.md](docs/PROJECT_V2.md) | Why and how the project was redefined |
 | [NOTES.md](docs/NOTES.md) | Data-quality log, design decisions, infrastructure |
 | [PROGRESS.md](docs/PROGRESS.md) | Roadmap, key numbers and daily log |
+| [VISUAL_IDENTITY.md](docs/VISUAL_IDENTITY.md) | Colours, type, map styling, themes, the monitoring page's design, and the name and logo in progress |
 
 ## Data sources and credits
 

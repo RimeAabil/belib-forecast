@@ -16,11 +16,11 @@ Since 4–5 Dec the project follows the **v2 definition** (see `docs/PROJECT_V2.
 | Data collection (24/7) | Done | cron-job.org → GitHub Actions → `data` branch, every 5 minutes |
 | Database loading (24/7) | Done | cron-job.org → GitHub Actions → Postgres on Neon, every hour at minute 7: events, static data, station statistics |
 | Database (Postgres on Neon) | Done | Tables `points`, `events`, `runs`, `point_specs`, `station_profiles`, `station_reliability`, `station_habits`, `point_last_change`, `model_versions` |
-| Backend (FastAPI) | Done | Live stations with power, connectors and reliability; filters; `/stations/profile` (chance of a free charger by hour); `/forecast?horizon=15/30/60` (arrival forecasts); `/model` (model in use and its scores); newest model loaded from the database every hour |
-| Frontend (React + Leaflet) | Done | Map-first layout: sidebar on desktop, bottom sheet on phones; place search with the 6 closest stations; pins that show a figure when zoomed in; filters (connector, fast only), reliability, "best times" chart, arrival-time selector (Now, 15, 30, 60 min) with forecast colours |
+| Backend (FastAPI) | Done | Live stations with power, connectors and reliability; filters; `/stations/profile` (chance of a free charger by hour); `/forecast?horizon=15/30/60` (arrival forecasts); `/model` (model in use and its scores); `/monitoring` (pipeline health and quality over time); several connectors at once; newest model loaded from the database every hour |
+| Frontend (React + Leaflet) | Done | Map-first layout: sidebar on desktop, bottom sheet on phones; place search with the 6 closest stations; pins that show a figure when zoomed in; filters (one or several connectors, fast only), reliability, "best times" chart, arrival-time selector (Now, 15, 30, 60 min) with forecast colours; midnight-violet design with light and dark themes; French and English; favourites; shareable links; directions (Google Maps, Waze); monitoring page |
 | Docker | Done | `docker compose up --build` works; with the database URL, the API container loads the model from Postgres |
 | Nightly training | Done | cron-job.org → GitHub Actions (`train.yml`) every night at 04:20 Paris: evaluation, production model on all the data, published to Postgres. The cron-job.org job had been created disabled; enabled on 31 Dec |
-| Tests and CI | Done | 64 pytest tests; CI on every push to `main`; pre-commit hooks |
+| Tests and CI | Done | 72 pytest tests; CI on every push to `main`; pre-commit hooks |
 | Exploratory analysis | Done | `notebooks/01_eda.ipynb` (behaviour), `notebooks/02_dataset.ipynb` (training data, baseline, feature study) |
 | Project redefinition (v2) | Done | `docs/PROJECT_V2.md`, 4–5 Dec |
 | v2 feature 1: fast chargers and connectors | Done | Step 16 |
@@ -29,7 +29,8 @@ Since 4–5 Dec the project follows the **v2 definition** (see `docs/PROJECT_V2.
 | v2 feature 4: wait or leave | Not started | Step 20 |
 | Code organisation | Done | Package organised by pipeline stage (`ingest/`, `stats/`, `ml/`, `api/`), shared `config.py` and `db.py`, short commands (`belib-train`...) |
 | Online deployment | Done | 31 Dec, Render free plan: API (Docker web service) and map (static site), redeployed on every push to `main` |
-| Monitoring | Not started | Step 21 part 4 |
+| Monitoring | In progress | Step 21 part 4: monitoring page done (model age, data freshness, live feed, quality over time); forecasts compared with reality planned |
+| Visual identity | In progress | Midnight-violet interface done; new name (working name LIBRE) and cursive-L logo explored, not yet applied (`docs/VISUAL_IDENTITY.md`) |
 
 ---
 
@@ -144,16 +145,30 @@ Since 4–5 Dec the project follows the **v2 definition** (see `docs/PROJECT_V2.
 - [x] Part 3: app deployed online with a public URL (API and map), 31 Dec
 - [x] Part 3: API image installs `libgomp1` (LightGBM crashed at start without it)
 - [x] Part 3: nightly training job enabled in cron-job.org; first scheduled-style run and model published on 31 Dec
-- [ ] Part 3: page title and description in `frontend/index.html` (still "frontend")
+- [x] Part 3: page title, description and social preview tags in `frontend/index.html`
 - [ ] Part 4: each forecast compared automatically with what actually happened
-- [ ] Part 4: monitoring page: quality over time (gain over the simple rules), data freshness, collector health
+- [x] Part 4: monitoring page: quality over time (gain over the simple rules), data freshness, collector health (31 Dec)
+- [x] Part 4: `GET /monitoring` endpoint with alerts, and 5 tests
+- [x] Part 4: rewrite rule on the Render static site so `/monitoring` opens directly
 - [x] CD: automatic deploy on push (Render)
 - [x] App deployed online with a public URL
-- [ ] Alert when the served model is more than 36 hours old
+- [x] Alert when the served model is more than 36 hours old (on the monitoring page; not pushed by email yet)
 - [ ] README: architecture diagram, results, lessons learned, CI badge
 - [ ] Demo video
 - [ ] Portfolio case study
 - [ ] First blog post
+
+### Frontend v4 and visual identity (31 Dec)
+- [x] Dark midnight-violet design: violet for the brand and forecasts, status colours kept for availability; map tinted violet
+- [x] Light and dark themes, following the device on the first visit, saved in the browser, without a flash at load
+- [x] French and English interface
+- [x] Favourites saved in the browser, without accounts
+- [x] Shareable station links and directions in Google Maps or Waze
+- [x] Several connectors at once (API and map), with 3 new tests
+- [x] Monitoring page redesigned as a report: verdict, quality band, checks, training log
+- [x] Name and logo exploration: EVIO dropped (existing EV charging brand), LIBRE kept as working name, cursive L chosen as symbol
+- [ ] Choose the wordmark and apply the new name and logo in the app
+- [ ] `docs/VISUAL_IDENTITY.md` kept up to date when the identity changes
 
 ### Stretch goals
 - [ ] Charger power as a model feature
@@ -381,6 +396,26 @@ What it means:
 | Database | Neon (unchanged) | — |
 | Scheduled jobs | GitHub Actions started by cron-job.org (unchanged) | — |
 
+### Monitoring page, first look with real data (31 Dec, 18:27 Paris)
+
+| Check | Value |
+|---|---|
+| Model in use | Trained 8 hours earlier, on data up to 31 Dec 09:45 |
+| Collector runs in the last 24 hours | 284 (288 expected) |
+| Status changes recorded in the last 24 hours | 12,384 |
+| Charging points in the live feed | 2,119 |
+| Trainings stored in `model_versions` | 3 (18, 23 and 31 Dec) |
+
+| Training | LightGBM Brier | Better than the best rule by | Rows | Trees |
+|---|---|---|---|---|
+| 18 Dec | 0.041 | 4% | 2,526,435 | 248 |
+| 23 Dec | 0.039 | 3% | 3,109,415 | 182 |
+| 31 Dec | 0.024 | 1% | 4,050,197 | 231 |
+
+What it means:
+- The gap between 23 and 31 Dec is visible: those are the nights the training job was disabled.
+- On the holiday test period, the model's lead over the history rule fell to about 1%: habits explain almost everything when traffic is low. To recheck in January.
+
 ### Serving inputs (12 Dec, first load from local data)
 
 | Table | Rows |
@@ -417,7 +452,9 @@ What it means:
 - [ ] MLflow comparison of the three habits runs (reference, leaky, fixed)
 - [ ] First green nightly training run in GitHub Actions
 - [ ] MLflow run page
-- [ ] Monitoring page
+- [ ] Monitoring page (healthy and with alerts)
+- [ ] Light and dark themes, desktop and phone
+- [ ] Logo explorations (geometric L, cursive L, three wordmarks)
 - [ ] Live app on Render, desktop and phone
 - [ ] Place search with the closest stations
 
@@ -591,6 +628,24 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **A disabled job fails silently:** nothing turns red when a scheduler never starts a job; check the outcome (here `trained_at` in `/model`), not only that the job exists.
 - **Hot reload, in practice:** after a new model is published, the API switches within an hour, or at once after a restart.
 
+### Monitoring
+- **Check the outcome, not the setup:** the age of the served model says whether training works; a job that exists but never runs raises no error.
+- **Freshness threshold:** how old data may get before it counts as a problem; set from the schedule plus a margin (hourly loading → 2 hours, nightly training → 36 hours).
+- **Expected count:** with a run every 5 minutes, a day has 288 runs; "284 of 288" says more than "284".
+- **Quality over time:** a score alone moves with the test period; the gap with a simple rule on the same period is the signal.
+- **`NaN` and JSON:** JSON has no `NaN`; an undefined score is sent as `null` and shown as a dash.
+- **A page answers in order of urgency:** first "is anything broken?", then "is the model still worth it?", then the details.
+
+### Frontend: pages, preferences, design
+- **Single-page app and rewrite rule:** the app is one HTML page; a static host must answer every unknown path with `index.html` (rewrite, not redirect) so the code can read the address and show the right page.
+- **`localStorage`:** small key–value storage kept by the browser for one site; good for preferences, not shared between devices.
+- **State in the address:** `?station=...` makes a view shareable; `history.replaceState` changes the address without adding a back-button entry.
+- **`prefers-color-scheme`:** the device's light or dark setting, readable by CSS and JavaScript.
+- **No flash of the wrong theme:** set the theme in a tiny script in `index.html`, before React and the styles load.
+- **Internationalisation (i18n):** all texts in one dictionary per language, chosen through a React context; numbers formatted per language.
+- **Repeated query parameters:** `?connector=Type 2&connector=CCS` sends a list; FastAPI reads it as `list[...]`.
+- **Visual hierarchy:** size, weight and spacing tell the reader what matters; boxes, icons and gradients on everything flatten it.
+
 ### Docker
 - **Image vs container:** an image is a frozen package (code, dependencies, system); a container is a running instance of it.
 - **Dockerfile:** the recipe used to build an image.
@@ -753,4 +808,13 @@ Short reference definitions. Rewrite them in your own words when you can.
 - Configured `DATABASE_URL`, `PORT` and `CORS_ORIGINS` on the API, `VITE_API_URL` on the map.
 - `/model` online showed a model from 23 Dec: the cron-job.org training job was disabled ("Enable job" off). Enabled and tested it; after restarting the API, `/model` showed the new model (trained 09:16 UTC, Brier 0.0241 on the holiday test period 20–31 Dec).
 - Lesson: a scheduler that never starts a job raises no error, and the app keeps working on an old model; monitoring must check the model's age.
-- Next: page title, monitoring (model age, forecast quality over time), wait-or-leave (step 20).
+- Redesigned the map: midnight-violet theme, violet wash on the map, light theme (first visit follows the device), French and English, favourites, shareable links, Google Maps and Waze directions; page title and description set.
+- Several connectors at once: `connector` can be repeated; a point matches if it has any of them; 3 new tests.
+- Brand review: "Belib'" belongs to the City's network; EVIO dropped because an EV charging brand with that name already exists; LIBRE kept as working name; cursive L chosen as the symbol; three wordmark options drawn (choice pending).
+- Step 21 part 4: `GET /monitoring` (model age, data freshness, live feed, alerts, scores of every training) and the monitoring page; 5 new tests, 72 in total. Ruff caught an unneeded `.replace("Z", "+00:00")` (Python 3.11+ reads the "Z" itself).
+- The online `/monitoring` answered "Not Found": the static site needed a rewrite rule (`/*` → `/index.html`).
+- First real look: 3 trainings stored (18, 23, 31 Dec); the model is only 1% better than the history rule on the holiday period.
+- Redesigned the monitoring page as a report: a verdict sentence, the chart with the model's gap over the best rule shaded, the checks in a ruled column, a training log linked to the chart.
+- Wrote `docs/VISUAL_IDENTITY.md`.
+- Lesson: an old API process kept port 8000 busy (`address already in use`); `fuser -k 8000/tcp` frees it.
+- Next: choose the wordmark and apply the new identity; wait-or-leave (step 20); renew the GitHub token around 15 Feb.

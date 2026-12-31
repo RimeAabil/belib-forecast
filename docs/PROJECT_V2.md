@@ -101,6 +101,7 @@ The Belib' static dataset (Ville de Paris open data) provides, for each charging
 - Served (16 Dec): `/forecast?horizon=15|30|60` builds the live features with the training code; the map has an arrival-time selector (Now, 15, 30, 60 min) and forecast colours.
 - Production (18 Dec): the served model is retrained every night on all the data and published to Postgres; the API loads the newest one every hour. Evaluated on 11–18 Dec: Brier 0.0411, against 0.0427 (history) and 0.0589 (same as now).
 - Online (31 Dec): the API and the map are deployed on Render and read the nightly model from Postgres: https://belib-forecast.onrender.com
+- Monitored (31 Dec): the monitoring page (`/monitoring`) shows the model's age and, for every nightly training, its Brier score next to the two simple rules. On the holiday test period of 20–31 Dec, the lead over the history rule fell to about 1% (3–4% on the earlier runs): to watch once normal traffic returns.
 
 ### 4.4 Wait or leave? — *step 20*
 - For a full station: estimated time until a charger frees up ("usually within about 15 minutes" or "unlikely before 1 hour; try a nearby station").
@@ -131,7 +132,7 @@ Nothing built so far is discarded; v2 extends it.
 | 18b | Station habits feature, compared with a reference run in MLflow | Done |
 | 19 | Serving forecasts (`/forecast?horizon=...`) and arrival-time selector on the map | Done |
 | 20 | Wait-or-leave model for full stations | Planned |
-| 21 | Production model and nightly retraining (done); online deployment (done, 31 Dec); monitoring (forecasts compared with reality) | In progress |
+| 21 | Production model and nightly retraining (done); online deployment (done, 31 Dec); monitoring page with model age, data freshness and quality over time (done, 31 Dec); forecasts compared with reality (planned) | In progress |
 | Ongoing | User research: short conversations with electric-car drivers | Planned |
 
 ---
@@ -149,7 +150,8 @@ Nothing built so far is discarded; v2 extends it.
 - Performance by horizon: the gain over "same as now" is expected to grow with the horizon.
 
 **For the system**
-- Forecasts compared automatically with what actually happened, and shown on a monitoring page.
+- The pipeline's health and the model's quality over time visible at a glance (monitoring page, done on 31 Dec).
+- Forecasts compared automatically with what actually happened, and shown on the monitoring page (planned).
 
 ---
 
@@ -176,3 +178,4 @@ Nothing built so far is discarded; v2 extends it.
 - Does charger power improve the forecasts (a 50 kW point frees up faster)?
 - How should points without static information (60 points, identifiers starting with `E900`) be presented?
 - Should the waiting-time model be built per station or per point?
+- Does the model keep a clear lead over the history rule outside the holidays? (about 1% on 20–31 Dec, against 3–4% before)
