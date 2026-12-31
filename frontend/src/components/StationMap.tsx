@@ -1,5 +1,5 @@
 // The map: one custom marker per station, coloured by live status or prediction.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { MapContainer, Marker, TileLayer, Tooltip, useMap, useMapEvents } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
@@ -11,6 +11,7 @@ type Props = {
   origin: { lat: number; lon: number; label: string } | null;
   toneOf: (s: Station) => Tone;
   labelOf: (s: Station) => string; // the figure shown in a pin when zoomed in
+  focus: { adresse: string; n: number } | null; // fly to this station (from a list or a shared link)
   selected: string | null;
   onSelect: (adresse: string | null) => void;
   children?: React.ReactNode; // overlays (legend, loading)
@@ -71,6 +72,25 @@ function FlyToOrigin({ origin }: { origin: Props["origin"] }) {
   return null;
 }
 
+// Fly to a station opened from a list or a shared link, once it is loaded
+function FocusStation({ focus, stations }: { focus: Props["focus"]; stations: Station[] }) {
+  const map = useMap();
+  const done = useRef<number | null>(null);
+  const station = focus ? stations.find((s) => s.adresse === focus.adresse) : undefined;
+  useEffect(() => {
+    if (!focus || !station || done.current === focus.n) return;
+    done.current = focus.n;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const zoom = Math.max(map.getZoom(), 15);
+    // On a phone the sheet covers the lower part of the map: aim a little lower
+    const phone = window.matchMedia("(max-width: 60rem)").matches;
+    const shift = phone ? map.getSize().y * 0.32 : 0;
+    const target = map.unproject(map.project([station.lat, station.lon], zoom).add([0, shift]), zoom);
+    map.flyTo(target, zoom, { animate: !reduce, duration: 0.8 });
+  }, [focus, station, map]);
+  return null;
+}
+
 // Bring the selected station into view if it is off screen
 function KeepSelectedInView({ station }: { station: Station | undefined }) {
   const map = useMap();
@@ -110,6 +130,7 @@ export default function StationMap({
   origin,
   toneOf,
   labelOf,
+  focus,
   selected,
   onSelect,
   children,
@@ -142,6 +163,7 @@ export default function StationMap({
         <ClickAway onSelect={onSelect} />
         <ZoomWatcher onZoom={setZoom} />
         <ResizeWatcher />
+        <FocusStation focus={focus} stations={stations} />
         <FlyToOrigin origin={origin} />
         <KeepSelectedInView station={stations.find((s) => s.adresse === selected)} />
         {origin && (

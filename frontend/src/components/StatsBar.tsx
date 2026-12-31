@@ -1,6 +1,6 @@
-// Key figures above the map: each a figure and its label, in one ruled strip.
+// Key figures: each a figure and its label, in a 2 by 2 grid.
 import type { Arrival, Station } from "../lib/api";
-import { arrivalText } from "../lib/api";
+import { formatNumber, useLang } from "../lib/i18n";
 
 type Props = {
   stations: Station[];
@@ -44,47 +44,34 @@ function Stat({
   );
 }
 
-export default function StatsBar({
-  stations,
-  loading,
-  arrival,
-  forecasts,
-  forecastReady,
-  fastOnly,
-}: Props) {
+export default function StatsBar({ stations, loading, arrival, forecasts, forecastReady, fastOnly }: Props) {
+  const { t, lang } = useLang();
   const available = stations.reduce((n, s) => n + s.available, 0);
   const total = stations.reduce((n, s) => n + s.total, 0);
   const outOfService = stations.reduce((n, s) => n + s.out_of_service, 0);
   const likely = stations.filter((s) => (forecasts.get(s.adresse) ?? 0) >= 0.8).length;
-  const points = fastOnly ? "fast points" : "points";
-  const fmt = (n: number) => n.toLocaleString("en");
+  const fmt = (n: number) => formatNumber(n, lang);
 
   return (
-    <section className="stats" aria-label="Key figures">
-      <Stat label="Charging stations" value={fmt(stations.length)} detail="in Paris" loading={loading} />
+    <section className="stats" aria-label={t.keyFigures}>
+      <Stat label={t.stationsLabel} value={fmt(stations.length)} detail={t.inParis} loading={loading} />
       <Stat
-        label={`Available ${points}`}
+        label={t.availablePoints(fastOnly)}
         value={fmt(available)}
-        detail={`of ${fmt(total)}`}
+        detail={t.ofTotal(fmt(total))}
         share={total ? available / total : 0}
         loading={loading}
       />
       <Stat
-        label={`Charging ${points}`}
+        label={t.totalPoints(fastOnly)}
         value={fmt(total)}
-        detail={`${fmt(outOfService)} out of service`}
+        detail={t.outOfServiceCount(fmt(outOfService))}
         loading={loading}
       />
       <Stat
-        label={arrival === 0 ? "Likely free on arrival" : `Likely free in ${arrivalText(arrival)}`}
+        label={arrival === 0 ? t.likelyFreeNow : t.likelyFreeIn(arrival)}
         value={arrival === 0 ? "–" : forecastReady ? fmt(likely) : "…"}
-        detail={
-          arrival === 0
-            ? "choose an arrival time"
-            : forecastReady
-              ? "stations at 80% or more"
-              : "loading predictions"
-        }
+        detail={arrival === 0 ? t.chooseArrival : forecastReady ? t.stationsAt80 : t.loadingPredictions}
         loading={loading}
       />
     </section>

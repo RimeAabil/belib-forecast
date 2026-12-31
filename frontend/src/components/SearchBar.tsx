@@ -2,6 +2,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { Station } from "../lib/api";
 import { locateMe, searchPlaces, type Place } from "../lib/geo";
+import { useLang } from "../lib/i18n";
 import { CloseIcon, CrosshairIcon, SearchIcon } from "./Icons";
 
 export type Origin = { lat: number; lon: number; label: string };
@@ -29,6 +30,7 @@ export default function SearchBar({ stations, origin, onOrigin, onStation, onAct
   const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { t } = useLang();
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -52,7 +54,7 @@ export default function SearchBar({ stations, origin, onOrigin, onStation, onAct
           setError(null);
         })
         .catch((e: Error) => {
-          if (e.name !== "AbortError") setError("Address search is unavailable right now");
+          if (e.name !== "AbortError") setError(t.searchUnavailable);
         });
     }, 250);
     return () => {
@@ -87,8 +89,16 @@ export default function SearchBar({ stations, origin, onOrigin, onStation, onAct
     setBusy(true);
     setError(null);
     locateMe()
-      .then((pos) => onOrigin({ ...pos, label: "Your location" }))
-      .catch((e: Error) => setError(`Could not find you: ${e.message}`))
+      .then((pos) => onOrigin({ ...pos, label: t.yourLocation }))
+      .catch((e: Error) => {
+        const why =
+          e.message === "denied"
+            ? t.locationDenied
+            : e.message === "unsupported"
+              ? t.locationUnsupported
+              : t.locationUnavailable;
+        setError(t.locationFailed(why));
+      })
       .finally(() => setBusy(false));
   };
 
@@ -110,8 +120,8 @@ export default function SearchBar({ stations, origin, onOrigin, onStation, onAct
           name="place"
           autoComplete="off"
           enterKeyHint="search"
-          placeholder="Search an address, a place or a station"
-          aria-label="Search an address, a place or a station"
+          placeholder={t.searchPlaceholder}
+          aria-label={t.searchPlaceholder}
           role="combobox"
           aria-expanded={showList}
           aria-controls={listId}
@@ -145,7 +155,7 @@ export default function SearchBar({ stations, origin, onOrigin, onStation, onAct
           }}
         />
         {query && (
-          <button type="button" className="search__icon-btn" onClick={clear} aria-label="Clear the search">
+          <button type="button" className="search__icon-btn" onClick={clear} aria-label={t.clearSearch}>
             <CloseIcon size={15} />
           </button>
         )}
@@ -155,15 +165,15 @@ export default function SearchBar({ stations, origin, onOrigin, onStation, onAct
           className="search__icon-btn"
           onClick={useMyLocation}
           disabled={busy}
-          aria-label="Use my location"
-          title="Use my location"
+          aria-label={t.useMyLocation}
+          title={t.useMyLocation}
         >
           {busy ? <span className="spinner" /> : <CrosshairIcon size={16} />}
         </button>
       </div>
 
       {showList && (
-        <ul className="search__list" id={listId} role="listbox" aria-label="Suggestions">
+        <ul className="search__list" id={listId} role="listbox" aria-label={t.suggestions}>
           {options.map((o, i) => (
             <li
               key={o.kind === "station" ? `s-${o.station.adresse}` : `p-${o.place.label}-${i}`}
@@ -175,7 +185,7 @@ export default function SearchBar({ stations, origin, onOrigin, onStation, onAct
               onMouseEnter={() => setActive(i)}
               onClick={() => choose(o)}
             >
-              <span className="search__kind">{o.kind === "station" ? "Station" : "Place"}</span>
+              <span className="search__kind">{o.kind === "station" ? t.kindStation : t.kindPlace}</span>
               <span className="search__text">
                 <span className="search__label">
                   {o.kind === "station" ? o.station.adresse : o.place.label}

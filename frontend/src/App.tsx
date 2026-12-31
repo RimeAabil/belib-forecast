@@ -9,20 +9,30 @@ import Overview from "./components/Overview";
 import SearchBar, { type Origin } from "./components/SearchBar";
 import StationMap from "./components/StationMap";
 import StationPanel from "./components/StationPanel";
-import TopBar, { LiveText } from "./components/TopBar";
+import TopBar, { LangSwitch, LiveText } from "./components/TopBar";
 import { BoltIcon } from "./components/Icons";
 import type { Arrival, Station } from "./lib/api";
+import { useFavourites } from "./lib/favorites";
 import { useForecasts, useStations } from "./lib/hooks";
+import { useLang } from "./lib/i18n";
+import { setStationInUrl, stationFromUrl } from "./lib/share";
 import { forecastTone, liveTone } from "./lib/status";
 
 export default function App() {
   const [connector, setConnector] = useState(""); // "" = any connector
   const [fastOnly, setFastOnly] = useState(false);
   const [arrival, setArrival] = useState<Arrival>(0);
-  const [selected, setSelected] = useState<string | null>(null);
+  // A shared link (?station=...) opens that station straight away
+  const [selected, setSelected] = useState<string | null>(stationFromUrl);
+  const [focus, setFocus] = useState<{ adresse: string; n: number } | null>(() => {
+    const fromUrl = stationFromUrl();
+    return fromUrl ? { adresse: fromUrl, n: 1 } : null;
+  });
   const [origin, setOrigin] = useState<Origin | null>(null); // searched place
   const [sheetOpen, setSheetOpen] = useState(false); // phone only
 
+  const { t } = useLang();
+  const { favourites, isFavourite, toggle: toggleFavourite } = useFavourites();
   const live = useStations(connector, fastOnly);
   const forecast = useForecasts(arrival);
 
@@ -54,16 +64,27 @@ export default function App() {
     if (station || origin) setSheetOpen(true);
   }, [station, origin]);
 
+  // The page address follows the open station, so it can be copied or bookmarked
+  useEffect(() => {
+    setStationInUrl(selected);
+  }, [selected]);
+
+  // Opening a station from a list also moves the map to it
+  const openStation = useCallback((adresse: string) => {
+    setSelected(adresse);
+    setFocus((f) => ({ adresse, n: (f?.n ?? 0) + 1 }));
+  }, []);
+
   const updating = live.updating && !live.loading;
 
   return (
     <div className={`app ${sheetOpen ? "sheet-open" : ""}`}>
-      <aside className="sidebar" aria-label="Search and details">
+      <aside className="sidebar" aria-label={t.searchAndDetails}>
         <button
           type="button"
           className="sheet-handle"
           onClick={() => setSheetOpen((o) => !o)}
-          aria-label={sheetOpen ? "Show more map" : "Show details"}
+          aria-label={sheetOpen ? t.showMoreMap : t.showDetails}
           aria-expanded={sheetOpen}
         >
           <span />
@@ -79,7 +100,7 @@ export default function App() {
               setOrigin(o);
               setSelected(null);
             }}
-            onStation={setSelected}
+            onStation={openStation}
             onActivate={() => setSheetOpen(true)}
           />
           <Controls
@@ -99,8 +120,8 @@ export default function App() {
         <div className="side-body">
           {live.error && !live.loading && (
             <div className="banner" role="alert">
-              Live data could not be refreshed ({live.error}).{" "}
-              {live.stations.length > 0 ? "Showing the last data received." : "Retrying every minute."}
+              {t.liveRefreshFailed(live.error)}{" "}
+              {live.stations.length > 0 ? t.showingLastData : t.retrying}
             </div>
           )}
 
@@ -117,6 +138,8 @@ export default function App() {
               fastOnly={fastOnly}
               onClose={() => setSelected(null)}
               backToNearby={origin ? origin.label : null}
+              isFavourite={isFavourite(station.adresse)}
+              onToggleFavourite={() => toggleFavourite(station.adresse)}
             />
           ) : origin ? (
             <NearbyList
@@ -125,7 +148,7 @@ export default function App() {
               arrival={arrival}
               forecasts={forecast.forecasts}
               predicted={usePrediction}
-              onSelect={setSelected}
+              onSelect={openStation}
               onClose={() => setOrigin(null)}
             />
           ) : (
@@ -137,7 +160,8 @@ export default function App() {
               forecastReady={forecastReady}
               predicted={usePrediction}
               fastOnly={fastOnly}
-              onSelect={setSelected}
+              favourites={favourites}
+              onSelect={openStation}
             />
           )}
         </div>
@@ -149,6 +173,7 @@ export default function App() {
           origin={origin}
           toneOf={toneOf}
           labelOf={labelOf}
+          focus={focus}
           selected={station ? station.adresse : null}
           onSelect={setSelected}
         >
@@ -158,15 +183,16 @@ export default function App() {
               <BoltIcon size={14} />
             </span>
             <LiveText updatedAt={live.updatedAt} refreshing={live.refreshing} error={live.error} />
+            <LangSwitch />
           </div>
           <Legend predicted={usePrediction} />
           {live.loading && (
             <div className="map-overlay">
-              <span className="spinner" /> Loading stations
+              <span className="spinner" /> {t.loadingStations}
             </div>
           )}
           {!live.loading && live.stations.length === 0 && !live.error && (
-            <div className="map-overlay">No station matches these filters.</div>
+            <div className="map-overlay">{t.noStationFilters}</div>
           )}
         </StationMap>
       </main>

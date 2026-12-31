@@ -55,14 +55,14 @@ export function walkMinutes(m: number): number {
 export function locateMe(): Promise<{ lat: number; lon: number }> {
   return new Promise((resolve, reject) => {
     if (!("geolocation" in navigator)) {
-      reject(new Error("location is not available in this browser"));
+      reject(new Error("unsupported")); // message is a code, translated by the search bar
       return;
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ lat: pos.coords.latitude, lon: pos.coords.longitude }),
       (err) =>
         reject(
-          new Error(err.code === err.PERMISSION_DENIED ? "location permission denied" : "location unavailable")
+          new Error(err.code === err.PERMISSION_DENIED ? "denied" : "unavailable")
         ),
       { enableHighAccuracy: true, timeout: 10_000, maximumAge: 60_000 }
     );
