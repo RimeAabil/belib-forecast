@@ -4,6 +4,7 @@ Run locally:
     uv run uvicorn belib_forecast.api.main:app --reload
 """
 
+import math
 import os
 import time
 from collections import Counter, defaultdict
@@ -19,9 +20,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from belib_forecast.api.schemas import (
     ArrondissementStats,
     Connector,
+    DataHealth,
     HourlyActivity,
     HourlyAvailability,
+    LiveHealth,
+    ModelHealth,
     ModelSummary,
+    ModelVersionScores,
+    Monitoring,
     Point,
     Spec,
     Station,
@@ -63,6 +69,13 @@ _model: dict = {"value": None, "version": None, "checked_at": 0.0}
 FORECAST_HORIZONS = (15, 30, 60)  # minutes, as in training
 
 FAST_KW = 43  # 43 and 50 kW points: fast DC charging
+
+# Monitoring: when to raise an alert, and how often to ask the database
+MODEL_STALE_HOURS = 36  # trained every night: older than this = a night was missed
+DATA_STALE_MINUTES = 120  # loaded every hour: older than this = a job is stuck
+MONITORING_CACHE_SECONDS = 60
+HISTORY_LIMIT = 90  # nightly trainings shown on the chart (about 3 months)
+_monitoring_cache: dict = {"fetched_at": 0.0, "rows": None}
 
 # Connector column in Postgres -> name shown to drivers
 CONNECTOR_NAMES = {
@@ -454,4 +467,158 @@ def model_summary():
         test_until=evaluation.get("test_until"),
         brier=evaluation.get("brier"),
         auc_full_now=evaluation.get("auc_full_now"),
+    )
+
+
+# Monitoring
+RUNS_HEALTH_SQL = """
+SELECT
+    (SELECT max(run_at) FROM runs),
+    (SELECT error FROM runs ORDER BY run_at DESC LIMIT 1),
+    (SELECT n_points FROM runs ORDER BY run_at DESC LIMIT 1),
+    (SELECT count(*) FROM runs WHERE run_at > now() - interval '24 hours'),
+    (SELECT coalesce(sum(n_new_events), 0) FROM runs
+     WHERE run_at > now() - interval '24 hours')
+"""
+
+MODEL_HISTORY_SQL = """
+SELECT trained_at, data_until, final_rows, n_trees, brier_lightgbm,
+       brier_history, brier_same_as_now, auc_full_now, auc_free_now
+FROM model_versions
+ORDER BY trained_at DESC
+LIMIT %(limit)s
+"""
+
+
+def read_monitoring_rows() -> tuple[tuple, list[tuple]] | None:
+    """The runs summary and the model history from Postgres, kept for a minute.
+
+    Returns None when the database is not configured or cannot be reached, so
+    the page can say so instead of failing.
+    """
+    if not DATABASE_URL:
+        return None
+    if time.time() - _monitoring_cache["fetched_at"] < MONITORING_CACHE_SECONDS:
+        return _monitoring_cache["rows"]
+    try:
+        with psycopg.connect(DATABASE_URL) as conn, conn.cursor() as cur:
+            cur.execute(RUNS_HEALTH_SQL)
+            runs = cur.fetchone()
+            cur.execute(MODEL_HISTORY_SQL, {"limit": HISTORY_LIMIT})
+            history = cur.fetchall()
+        rows = (runs, history)
+    except psycopg.Error:
+        rows = None
+    _monitoring_cache.update(fetched_at=time.time(), rows=rows)
+    return rows
+
+
+def clean_number(value) -> float | None:
+    """A score ready for JSON: None instead of NaN (an AUC can be undefined)."""
+    if value is None:
+        return None
+    value = float(value)
+    return None if math.isnan(value) else round(value, 4)
+
+
+def as_text(value) -> str | None:
+    """A database timestamp as ISO text (None stays None)."""
+    if value is None:
+        return None
+    return value.isoformat() if hasattr(value, "isoformat") else str(value)
+
+
+def model_health(now: datetime) -> ModelHealth | None:
+    """The model in use, its age and its scores (None if there is no model)."""
+    loaded = get_model()
+    if loaded is None:
+        return None
+    _, info = loaded
+    trained = datetime.fromisoformat(info["trained_at"])
+    age_hours = (now - trained).total_seconds() / 3600
+    evaluation = info.get("evaluation", {})
+    return ModelHealth(
+        trained_at=info["trained_at"],
+        age_hours=round(age_hours, 1),
+        stale=age_hours > MODEL_STALE_HOURS,
+        source=_model["version"] if _model["version"] == "local file" else "database",
+        data_until=info.get("data_until"),
+        brier=clean_number(evaluation.get("brier")),
+        auc_full_now=clean_number(evaluation.get("auc_full_now")),
+    )
+
+
+def data_health(runs: tuple, now: datetime) -> DataHealth:
+    """Freshness of the collected data, from the runs summary."""
+    last_run_at, error, n_points, runs_24h, events_24h = runs
+    age = None if last_run_at is None else (now - last_run_at).total_seconds() / 60
+    return DataHealth(
+        last_run_at=as_text(last_run_at),
+        age_minutes=None if age is None else round(age, 1),
+        stale=age is None or age > DATA_STALE_MINUTES,
+        last_run_error=error,
+        points_in_last_run=n_points,
+        runs_last_24h=int(runs_24h or 0),
+        new_events_last_24h=int(events_24h or 0),
+    )
+
+
+def live_health() -> LiveHealth:
+    """Whether the Belib' feed answers (served from the one-minute cache)."""
+    try:
+        points = get_points()
+    except HTTPException:
+        return LiveHealth(ok=False, n_points=0, age_seconds=None)
+    fetched_at = _cache["fetched_at"]
+    age = round(time.time() - fetched_at, 1) if fetched_at else None
+    return LiveHealth(ok=True, n_points=len(points), age_seconds=age)
+
+
+@app.get("/monitoring", response_model=Monitoring)
+def monitoring():
+    """Health of the whole pipeline: model age, data freshness, live feed, and
+    the quality of every nightly model over time."""
+    now = datetime.now(UTC)
+    model = model_health(now)
+    rows = read_monitoring_rows()
+    data = None if rows is None else data_health(rows[0], now)
+    history = (
+        []
+        if rows is None
+        else [
+            ModelVersionScores(
+                trained_at=as_text(r[0]),
+                data_until=as_text(r[1]),
+                final_rows=r[2],
+                n_trees=r[3],
+                brier_lightgbm=clean_number(r[4]),
+                brier_history=clean_number(r[5]),
+                brier_same_as_now=clean_number(r[6]),
+                auc_full_now=clean_number(r[7]),
+                auc_free_now=clean_number(r[8]),
+            )
+            for r in reversed(rows[1])  # oldest first, for the chart
+        ]
+    )
+    live = live_health()
+
+    alerts = []
+    if model is None:
+        alerts.append("no_model")
+    elif model.stale:
+        alerts.append("model_stale")
+    if DATABASE_URL and rows is None:
+        alerts.append("database_down")
+    elif data is not None and data.stale:
+        alerts.append("data_stale")
+    if not live.ok:
+        alerts.append("live_down")
+
+    return Monitoring(
+        checked_at=now.isoformat(timespec="seconds"),
+        alerts=alerts,
+        model=model,
+        data=data,
+        live=live,
+        history=history,
     )

@@ -84,3 +84,66 @@ class ModelSummary(BaseModel):
     test_until: str | None
     brier: float | None  # average squared error on that period (lower is better)
     auc_full_now: float | None
+
+
+class ModelHealth(BaseModel):
+    """The model the API is using right now, and whether it is too old."""
+
+    trained_at: str
+    age_hours: float
+    stale: bool  # older than the limit: a nightly training was probably missed
+    source: str  # "database" or "local file"
+    data_until: str | None
+    brier: float | None
+    auc_full_now: float | None
+
+
+class DataHealth(BaseModel):
+    """How fresh the collected data in Postgres is."""
+
+    last_run_at: str | None  # newest collector run loaded into the database
+    age_minutes: float | None
+    stale: bool  # no new data for too long: the collect or load job is stuck
+    last_run_error: str | None
+    points_in_last_run: int | None
+    runs_last_24h: int
+    new_events_last_24h: int  # status changes recorded in the last 24 hours
+
+
+class LiveHealth(BaseModel):
+    """Whether the live Belib' feed answers."""
+
+    ok: bool
+    n_points: int
+    age_seconds: float | None  # how old the live data the API serves is
+
+
+class ModelVersionScores(BaseModel):
+    """Scores of one nightly training, on days its evaluation model had not seen.
+
+    LightGBM next to the two simple rules, so the gain over them can be drawn.
+    """
+
+    trained_at: str
+    data_until: str | None
+    final_rows: int | None
+    n_trees: int | None
+    brier_lightgbm: float | None
+    brier_history: float | None
+    brier_same_as_now: float | None
+    auc_full_now: float | None
+    auc_free_now: float | None
+
+
+Alert = Literal["no_model", "model_stale", "data_stale", "database_down", "live_down"]
+
+
+class Monitoring(BaseModel):
+    """Everything the monitoring page shows, in one response."""
+
+    checked_at: str
+    alerts: list[Alert]
+    model: ModelHealth | None
+    data: DataHealth | None  # None when the database is not configured or down
+    live: LiveHealth
+    history: list[ModelVersionScores]  # oldest first

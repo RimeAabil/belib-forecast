@@ -1,5 +1,7 @@
 """Tests for the API, with the Paris API replaced by fake data."""
 
+from datetime import UTC, datetime, timedelta
+
 import pandas as pd
 import pytest
 import requests
@@ -276,3 +278,111 @@ def test_model_summary_endpoint(client, fresh_model_state, monkeypatch):
     assert body["source"] == "database"
     assert body["brier"] == 0.0411
     assert body["trained_at"] == "2026-12-18T03:20:00Z"
+
+
+# Monitoring
+
+
+def iso(dt):
+    return dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+@pytest.fixture
+def monitoring_client(client, monkeypatch):
+    """A client with an empty monitoring cache and a model trained 3 hours ago."""
+    monkeypatch.setitem(api._monitoring_cache, "fetched_at", 0.0)
+    trained = datetime.now(UTC) - timedelta(hours=3)
+    info = {
+        "trained_at": iso(trained),
+        "evaluation": {"brier": 0.05, "auc_full_now": 0.8},
+    }
+    monkeypatch.setattr(api, "get_model", lambda: ("model", info))
+    monkeypatch.setitem(api._model, "version", "v1")
+    return client
+
+
+def fake_rows(run_age_minutes=10):
+    now = datetime.now(UTC)
+    runs = (now - timedelta(minutes=run_age_minutes), None, 2000, 288, 5400)
+    history = [  # newest first, as the query returns them
+        (
+            now - timedelta(hours=3),
+            now,
+            900_000,
+            250,
+            0.050,
+            0.081,
+            0.120,
+            float("nan"),
+            0.79,
+        ),
+        (now - timedelta(days=1), now, 850_000, 240, 0.053, 0.082, 0.121, 0.81, 0.78),
+    ]
+    return runs, history
+
+
+def test_monitoring_without_database(monitoring_client, monkeypatch):
+    monkeypatch.setattr(api, "DATABASE_URL", None)
+    body = monitoring_client.get("/monitoring").json()
+
+    assert body["alerts"] == []
+    assert body["data"] is None and body["history"] == []
+    assert body["model"]["stale"] is False and body["model"]["source"] == "database"
+    assert body["live"] == {
+        "ok": True,
+        "n_points": 3,
+        "age_seconds": body["live"]["age_seconds"],
+    }
+
+
+def test_monitoring_healthy_pipeline(monitoring_client, monkeypatch):
+    monkeypatch.setattr(api, "DATABASE_URL", "postgres://test")
+    monkeypatch.setattr(api, "read_monitoring_rows", lambda: fake_rows())
+    body = monitoring_client.get("/monitoring").json()
+
+    assert body["alerts"] == []
+    assert body["data"]["stale"] is False
+    assert body["data"]["new_events_last_24h"] == 5400
+    history = body["history"]
+    assert history[0]["n_trees"] == 240  # oldest first, for the chart
+    assert history[1]["auc_full_now"] is None  # NaN in the database becomes null
+
+
+def test_monitoring_raises_alerts_for_an_old_model_and_old_data(
+    monitoring_client, monkeypatch
+):
+    old = {"trained_at": iso(datetime.now(UTC) - timedelta(hours=40)), "evaluation": {}}
+    monkeypatch.setattr(api, "get_model", lambda: ("model", old))
+    monkeypatch.setattr(api, "DATABASE_URL", "postgres://test")
+    monkeypatch.setattr(
+        api, "read_monitoring_rows", lambda: fake_rows(run_age_minutes=180)
+    )
+
+    assert monitoring_client.get("/monitoring").json()["alerts"] == [
+        "model_stale",
+        "data_stale",
+    ]
+
+
+def test_monitoring_reports_a_missing_model_and_an_unreachable_database(
+    monitoring_client, monkeypatch
+):
+    monkeypatch.setattr(api, "get_model", lambda: None)
+    monkeypatch.setattr(api, "DATABASE_URL", "postgres://test")
+    monkeypatch.setattr(api, "read_monitoring_rows", lambda: None)
+    body = monitoring_client.get("/monitoring").json()
+
+    assert body["alerts"] == ["no_model", "database_down"]
+    assert body["model"] is None
+
+
+def test_monitoring_reports_the_live_feed_down(monitoring_client, monkeypatch):
+    def down():
+        raise requests.ConnectionError("down")
+
+    monkeypatch.setattr(api, "fetch_records", down)
+    monkeypatch.setattr(api, "DATABASE_URL", None)
+    body = monitoring_client.get("/monitoring").json()
+
+    assert body["alerts"] == ["live_down"]
+    assert body["live"]["ok"] is False

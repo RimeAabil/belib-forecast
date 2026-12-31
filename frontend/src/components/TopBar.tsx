@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { formatTime } from "../lib/api";
 import { useLang } from "../lib/i18n";
 import { useTheme } from "../lib/theme";
-import { BrandIcon, MoonIcon, SunIcon } from "./Icons";
+import { BrandIcon, MoonIcon, PulseIcon, SunIcon } from "./Icons";
 
 type LiveProps = { updatedAt: Date | null; refreshing: boolean; error: string | null };
 
@@ -53,6 +53,16 @@ export function ThemeToggle() {
   );
 }
 
+// Link to the monitoring page (pipeline and model health)
+function MonitoringLink() {
+  const { t } = useLang();
+  return (
+    <a className="theme-toggle" href="/monitoring" aria-label={t.monitoring} title={t.monitoring}>
+      <PulseIcon size={15} />
+    </a>
+  );
+}
+
 export default function TopBar({ search, ...live }: LiveProps & { search: ReactNode }) {
   return (
     <header className="topnav">
@@ -69,6 +79,7 @@ export default function TopBar({ search, ...live }: LiveProps & { search: ReactN
         <div aria-live="polite" className="topnav__live">
           <LiveText {...live} />
         </div>
+        <MonitoringLink />
         <ThemeToggle />
         <LangSwitch />
       </div>

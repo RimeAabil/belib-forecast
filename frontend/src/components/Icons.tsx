@@ -143,3 +143,15 @@ export const BrandIcon = (p: IconProps) => (
     <path d="M12.9 5.8 9.4 11h2.5l-.8 4.2 3.5-5.3h-2.5l.8-4.1Z" fill="currentColor" />
   </svg>
 );
+
+export const PulseIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M3 12h4l2.5-6 5 12 2.5-6h4" />
+  </Svg>
+);
+
+export const ArrowLeftIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M19 12H5M11 18l-6-6 6-6" />
+  </Svg>
+);
