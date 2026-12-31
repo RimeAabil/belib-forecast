@@ -1,18 +1,16 @@
-// Line chart of the Brier score of every nightly model, next to the two simple rules.
-// Plain SVG, no chart library. Points sit at their real date, so a night without a
-// training shows as a gap. Hovering, tapping or tabbing to a point shows its details
-// in the panel beside the chart.
-import { useEffect, useId, useState } from "react";
-import { formatNumber, useLang } from "../lib/i18n";
-import { gainOverRules, type ModelVersionScores } from "../lib/monitoring";
+// Brier score of every nightly model next to the two simple rules.
+// The band between the model and the better rule is what the model adds:
+// violet where the model is better, rose where it is worse.
+// Points sit at their real date, so a night without a training shows as a gap.
+import { useEffect, useState } from "react";
+import { useLang } from "../lib/i18n";
+import type { ModelVersionScores } from "../lib/monitoring";
 
-const PAD = { top: 24, right: 24, bottom: 44, left: 56 };
 const NARROW = "(max-width: 40rem)";
 
 type ScoreKey = "brier_lightgbm" | "brier_history" | "brier_same_as_now";
-type Series = { key: ScoreKey; label: string; className: string };
 
-// True on phones: the chart is then drawn on a narrower area, so its labels stay readable
+// True on phones: the chart is drawn on a narrower area so its labels stay readable
 function useNarrow(): boolean {
   const [narrow, setNarrow] = useState(() => window.matchMedia(NARROW).matches);
   useEffect(() => {
@@ -24,45 +22,53 @@ function useNarrow(): boolean {
   return narrow;
 }
 
-function ticks(min: number, max: number, count = 4): number[] {
-  const step = (max - min) / count;
-  return Array.from({ length: count + 1 }, (_, i) => min + i * step);
+// The better (lower) of the two rules for one training, or null if neither is known
+export function bestRule(v: ModelVersionScores): number | null {
+  const rules = [v.brier_history, v.brier_same_as_now].filter((b): b is number => b !== null);
+  return rules.length ? Math.min(...rules) : null;
 }
 
-export default function QualityChart({ history }: { history: ModelVersionScores[] }) {
+type Props = {
+  history: ModelVersionScores[];
+  selected: number;
+  onSelect: (index: number) => void;
+};
+
+export default function QualityChart({ history, selected, onSelect }: Props) {
   const { t, lang } = useLang();
   const narrow = useNarrow();
-  const gradientId = useId();
-  const [active, setActive] = useState<number | null>(null);
-
-  const W = narrow ? 420 : 960;
-  const H = narrow ? 300 : 320;
   const locale = lang === "fr" ? "fr-FR" : "en-GB";
-  const series: Series[] = [
-    { key: "brier_same_as_now", label: t.seriesSame, className: "qchart__line--same" },
-    { key: "brier_history", label: t.seriesHistory, className: "qchart__line--history" },
-    { key: "brier_lightgbm", label: t.seriesModel, className: "qchart__line--model" },
+
+  // Line ends are labelled directly on wide screens, so the right margin holds the labels
+  const W = narrow ? 420 : 900;
+  const H = narrow ? 280 : 340;
+  const PAD = { top: 16, right: narrow ? 14 : 150, bottom: 40, left: 50 };
+
+  const lines: { key: ScoreKey; label: string; className: string }[] = [
+    { key: "brier_lightgbm", label: t.seriesModel, className: "qc-line--model" },
+    { key: "brier_history", label: t.seriesHistory, className: "qc-line--history" },
+    { key: "brier_same_as_now", label: t.seriesSame, className: "qc-line--same" },
   ];
 
-  const values = history.flatMap((v) => series.map((s) => v[s.key])).filter((x): x is number => x !== null);
+  const values = history.flatMap((v) => lines.map((l) => v[l.key])).filter((x): x is number => x !== null);
   if (history.length < 2 || values.length === 0) {
-    return <p className="monitor__empty">{t.notEnoughHistory}</p>;
+    return <p className="mon-empty">{t.notEnoughHistory}</p>;
   }
 
-  // Scales: x from the real training dates, y from the scores with a little room
+  // Scales: x from the real dates, y from the scores with a little room
   const times = history.map((v) => new Date(v.trained_at).getTime());
-  const t0 = Math.min(...times);
-  const t1 = Math.max(...times);
+  const t0 = times[0];
+  const t1 = times[times.length - 1];
   const lo = Math.min(...values);
   const hi = Math.max(...values);
-  const margin = (hi - lo || hi || 0.01) * 0.15;
-  const yMin = Math.max(0, lo - margin);
-  const yMax = hi + margin;
+  const room = (hi - lo || hi || 0.01) * 0.12;
+  const yMin = Math.max(0, lo - room);
+  const yMax = hi + room;
   const innerW = W - PAD.left - PAD.right;
   const innerH = H - PAD.top - PAD.bottom;
+  const baseY = PAD.top + innerH;
   const x = (i: number) => PAD.left + (t1 === t0 ? innerW / 2 : ((times[i] - t0) / (t1 - t0)) * innerW);
   const y = (v: number) => PAD.top + (1 - (v - yMin) / (yMax - yMin)) * innerH;
-  const baseY = PAD.top + innerH;
 
   const linePath = (key: ScoreKey) => {
     let d = "";
@@ -79,164 +85,179 @@ export default function QualityChart({ history }: { history: ModelVersionScores[
     return d.trim();
   };
 
-  // Soft area under the model line
-  const modelPoints = history
-    .map((v, i) => (v.brier_lightgbm === null ? null : [x(i), y(v.brier_lightgbm)]))
-    .filter((p): p is number[] => p !== null);
-  const areaPath =
-    modelPoints.length > 1
-      ? `M${modelPoints[0][0]} ${baseY} ` +
-        modelPoints.map(([px, py]) => `L${px.toFixed(1)} ${py.toFixed(1)}`).join(" ") +
-        ` L${modelPoints[modelPoints.length - 1][0]} ${baseY} Z`
-      : "";
+  // The band between the model and the better rule, cut where the two lines cross,
+  // so each stretch is one shape: violet where the model is lower, rose where it is higher
+  type BandPoint = { px: number; m: number; r: number };
+  const band: { d: string; better: boolean; key: string }[] = [];
+  let run: BandPoint[] = [];
+  let runBetter = true;
+  const closeRun = () => {
+    if (run.length > 1) {
+      const top = run.map((p) => `${p.px.toFixed(1)} ${y(p.m).toFixed(1)}`);
+      const bottom = [...run].reverse().map((p) => `${p.px.toFixed(1)} ${y(p.r).toFixed(1)}`);
+      band.push({ d: `M${top.join(" L")} L${bottom.join(" L")} Z`, better: runBetter, key: `b${band.length}` });
+    }
+    run = [];
+  };
+  history.forEach((v, i) => {
+    const m = v.brier_lightgbm;
+    const r = bestRule(v);
+    if (m === null || r === null) {
+      closeRun();
+      return;
+    }
+    const point = { px: x(i), m, r };
+    const better = m <= r;
+    if (run.length === 0) {
+      run = [point];
+      runBetter = better;
+      return;
+    }
+    if (better === runBetter) {
+      run.push(point);
+      return;
+    }
+    // The lines cross between the previous training and this one: split there
+    const prev = run[run.length - 1];
+    const da = prev.m - prev.r;
+    const db = m - r;
+    const f = da / (da - db);
+    const cross = { px: prev.px + f * (point.px - prev.px), m: prev.m + f * (m - prev.m), r: prev.r + f * (r - prev.r) };
+    run.push(cross);
+    closeRun();
+    run = [cross, point];
+    runBetter = better;
+  });
+  closeRun();
+  const anyWorse = band.some((b) => !b.better);
 
-  // Date labels under the axis: one per training, skipping any that would overlap
-  const minGap = narrow ? 64 : 76;
+  const score = (v: number | null) => (v === null ? "—" : v.toFixed(3).replace(".", lang === "fr" ? "," : "."));
+  const shortDate = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short" });
+
+  // Y axis: three quiet reference values
+  const yTicks = [0, 0.5, 1].map((f) => yMin + f * (yMax - yMin));
+
+  // Dates under the axis: one per training, skipping any that would collide
+  const minGap = narrow ? 62 : 70;
   const dateTicks: number[] = [];
   history.forEach((_, i) => {
     const prev = dateTicks[dateTicks.length - 1];
     if (prev === undefined || x(i) - x(prev) >= minGap) dateTicks.push(i);
-    else if (i === history.length - 1) dateTicks[dateTicks.length - 1] = i; // always show the latest date
+    else if (i === history.length - 1) dateTicks[dateTicks.length - 1] = i; // keep the latest date
   });
 
-  const shortDate = (iso: string) => new Date(iso).toLocaleDateString(locale, { day: "numeric", month: "short" });
-  const longDate = (iso: string | null) =>
-    iso
-      ? new Date(iso).toLocaleString(locale, { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
-      : "—";
-  const score = (v: number | null) => (v === null ? "—" : v.toFixed(3).replace(".", lang === "fr" ? "," : "."));
-  const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}${lang === "fr" ? "\u00a0%" : "%"}`);
-
+  // Labels at the end of each line, nudged apart so they never overlap
   const last = history.length - 1;
-  const shown = active ?? last; // details of the latest training until another point is chosen
-  const v = history[shown];
+  const endLabels = lines
+    .map((l) => ({ ...l, value: history[last][l.key] }))
+    .filter((l): l is typeof l & { value: number } => l.value !== null)
+    .map((l) => ({ ...l, ly: y(l.value) }))
+    .sort((a, b) => a.ly - b.ly);
+  for (let i = 1; i < endLabels.length; i++) {
+    endLabels[i].ly = Math.max(endLabels[i].ly, endLabels[i - 1].ly + 17);
+  }
 
-  // Invisible hit areas: each point owns the space halfway to its neighbours
-  const hitEdges = history.map((_, i) => ({
-    from: i === 0 ? PAD.left : (x(i - 1) + x(i)) / 2,
-    to: i === last ? W - PAD.right : (x(i) + x(i + 1)) / 2,
+  // Each training owns the space halfway to its neighbours, for pointer and keyboard
+  const hit = history.map((_, i) => ({
+    from: i === 0 ? PAD.left - 8 : (x(i - 1) + x(i)) / 2,
+    to: i === last ? PAD.left + innerW + 8 : (x(i) + x(i + 1)) / 2,
   }));
 
+  const sel = history[selected];
+
   return (
-    <figure className="qchart">
-      <div className="qchart__plot">
-        <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={t.chartLabel} className="qchart__svg">
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stopColor="var(--color-accent)" stopOpacity="0.28" />
-              <stop offset="1" stopColor="var(--color-accent)" stopOpacity="0" />
-            </linearGradient>
-          </defs>
-
-          {ticks(yMin, yMax).map((tick) => (
-            <g key={tick}>
-              <line className="qchart__grid" x1={PAD.left} x2={W - PAD.right} y1={y(tick)} y2={y(tick)} />
-              <text className="qchart__tick" x={PAD.left - 10} y={y(tick)} textAnchor="end" dominantBaseline="middle">
-                {score(tick)}
-              </text>
-            </g>
-          ))}
-
-          {/* A faint guide at every training, and its date when there is room */}
-          {history.map((item, i) => (
-            <line key={item.trained_at} className="qchart__guide" x1={x(i)} x2={x(i)} y1={PAD.top} y2={baseY} />
-          ))}
-          {dateTicks.map((i) => (
-            <g key={`d${i}`}>
-              <line className="qchart__axis-tick" x1={x(i)} x2={x(i)} y1={baseY} y2={baseY + 6} />
-              <text className="qchart__tick qchart__tick--date" x={x(i)} y={baseY + 22} textAnchor="middle">
-                {shortDate(history[i].trained_at)}
-              </text>
-            </g>
-          ))}
-          <line className="qchart__axis" x1={PAD.left} x2={W - PAD.right} y1={baseY} y2={baseY} />
-
-          {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
-          {series.map((s) => (
-            <path key={s.key} d={linePath(s.key)} className={`qchart__line ${s.className}`} />
-          ))}
-
-          {/* Selected training: vertical line and highlighted points */}
-          <line className="qchart__cursor" x1={x(shown)} x2={x(shown)} y1={PAD.top} y2={baseY} />
-          {history.map((item, i) =>
-            item.brier_lightgbm !== null && i !== shown ? (
-              <circle key={`p${item.trained_at}`} className="qchart__dot" cx={x(i)} cy={y(item.brier_lightgbm)} r={3.5} />
-            ) : null,
-          )}
-          {series.map((s) => {
-            const value = v[s.key];
-            return value !== null ? (
-              <circle
-                key={s.key}
-                className={`qchart__point ${s.className}`}
-                cx={x(shown)}
-                cy={y(value)}
-                r={s.key === "brier_lightgbm" ? 6 : 4}
-              />
-            ) : null;
-          })}
-
-          {history.map((item, i) => (
-            <rect
-              key={`h${item.trained_at}`}
-              className="qchart__hit"
-              x={hitEdges[i].from}
-              y={PAD.top}
-              width={Math.max(1, hitEdges[i].to - hitEdges[i].from)}
-              height={innerH}
-              tabIndex={0}
-              aria-label={`${longDate(item.trained_at)}, ${t.brierScore} ${score(item.brier_lightgbm)}`}
-              onMouseEnter={() => setActive(i)}
-              onFocus={() => setActive(i)}
-              onClick={() => setActive(i)}
-            />
-          ))}
-        </svg>
-
-        <div className="qchart__tip" aria-live="polite">
-          <p className="qchart__tip-date">
-            {shown === last && <span className="qchart__tip-badge">{t.latest}</span>}
-            {longDate(v.trained_at)}
-          </p>
-          <dl>
-            {[...series].reverse().map((s) => (
-              <div key={s.key} className="qchart__tip-row">
-                <dt>
-                  <span className={`qchart__swatch ${s.className}`} aria-hidden="true" />
-                  {s.label}
-                </dt>
-                <dd className="num">{score(v[s.key])}</dd>
-              </div>
-            ))}
-            <div className="qchart__tip-row qchart__tip-row--sep">
-              <dt>{t.colGain}</dt>
-              <dd className="num">{pct(gainOverRules(v))}</dd>
-            </div>
-            <div className="qchart__tip-row">
-              <dt>{t.aucFull}</dt>
-              <dd className="num">{score(v.auc_full_now)}</dd>
-            </div>
-            <div className="qchart__tip-row">
-              <dt>{t.tipRows}</dt>
-              <dd className="num">{v.final_rows === null ? "—" : formatNumber(v.final_rows, lang)}</dd>
-            </div>
-            <div className="qchart__tip-row">
-              <dt>{t.tipDataUntil}</dt>
-              <dd className="num">{longDate(v.data_until)}</dd>
-            </div>
-          </dl>
-        </div>
-      </div>
-
-      <figcaption className="qchart__legend">
-        {[...series].reverse().map((s) => (
-          <span key={s.key} className="qchart__key">
-            <span className={`qchart__swatch ${s.className}`} aria-hidden="true" />
-            {s.label}
-          </span>
+    <figure className="qc">
+      <svg viewBox={`0 0 ${W} ${H}`} className="qc-svg" role="img" aria-label={t.chartLabel}>
+        {yTicks.map((tick) => (
+          <g key={tick}>
+            <line className="qc-grid" x1={PAD.left} x2={PAD.left + innerW} y1={y(tick)} y2={y(tick)} />
+            <text className="qc-tick" x={PAD.left - 10} y={y(tick)} textAnchor="end" dominantBaseline="middle">
+              {score(tick)}
+            </text>
+          </g>
         ))}
+
+        {history.map((v, i) => (
+          <line key={`t${v.trained_at}`} className="qc-axis-tick" x1={x(i)} x2={x(i)} y1={baseY} y2={baseY + 5} />
+        ))}
+        {dateTicks.map((i) => (
+          <text
+            key={`d${i}`}
+            className="qc-date"
+            x={x(i)}
+            y={baseY + 22}
+            textAnchor={i === 0 ? "start" : i === last ? "end" : "middle"}
+          >
+            {shortDate(history[i].trained_at)}
+          </text>
+        ))}
+
+        {band.map((b) => (
+          <path key={b.key} d={b.d} className={b.better ? "qc-band" : "qc-band qc-band--worse"} />
+        ))}
+
+        <line className="qc-cursor" x1={x(selected)} x2={x(selected)} y1={PAD.top} y2={baseY} />
+
+        {[...lines].reverse().map((l) => (
+          <path key={l.key} d={linePath(l.key)} className={`qc-line ${l.className}`} />
+        ))}
+
+        {lines.map((l) => {
+          const value = sel[l.key];
+          return value === null ? null : (
+            <circle
+              key={l.key}
+              className={`qc-point ${l.className}`}
+              cx={x(selected)}
+              cy={y(value)}
+              r={l.key === "brier_lightgbm" ? 4.5 : 3.5}
+            />
+          );
+        })}
+
+        {!narrow &&
+          endLabels.map((l) => (
+            <text key={l.key} className={`qc-end ${l.className}`} x={PAD.left + innerW + 12} y={l.ly} dominantBaseline="middle">
+              {l.label}
+            </text>
+          ))}
+
+        {history.map((v, i) => (
+          <rect
+            key={`h${v.trained_at}`}
+            className="qc-hit"
+            x={hit[i].from}
+            y={PAD.top}
+            width={Math.max(1, hit[i].to - hit[i].from)}
+            height={innerH}
+            tabIndex={0}
+            aria-label={`${shortDate(v.trained_at)}: ${t.seriesModel} ${score(v.brier_lightgbm)}, ${t.seriesHistory} ${score(v.brier_history)}, ${t.seriesSame} ${score(v.brier_same_as_now)}`}
+            onMouseEnter={() => onSelect(i)}
+            onFocus={() => onSelect(i)}
+            onClick={() => onSelect(i)}
+          />
+        ))}
+      </svg>
+
+      <figcaption className="qc-key">
+        {narrow &&
+          lines.map((l) => (
+            <span key={l.key} className="qc-key__item">
+              <span className={`qc-key__line ${l.className}`} aria-hidden="true" />
+              {l.label}
+            </span>
+          ))}
+        <span className="qc-key__item">
+          <span className="qc-key__band" aria-hidden="true" />
+          {t.bandBetter}
+        </span>
+        {anyWorse && (
+          <span className="qc-key__item">
+            <span className="qc-key__band qc-key__band--worse" aria-hidden="true" />
+            {t.bandWorse}
+          </span>
+        )}
       </figcaption>
-      <p className="qchart__hint">{t.chartHint}</p>
     </figure>
   );
 }
