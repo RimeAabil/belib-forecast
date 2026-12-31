@@ -1,6 +1,6 @@
 # Belib' Forecast — Notes
 
-Data sources, data-quality issues, analysis findings, design decisions, technical choices explained, open questions and infrastructure. Last update: 18 Dec 2026.
+Data sources, data-quality issues, analysis findings, design decisions, technical choices explained, open questions and infrastructure. Last update: 31 Dec 2026.
 These notes feed the README, the cleaning step and future blog posts.
 
 ---
@@ -68,6 +68,7 @@ Disponible · Occupé (en charge) · Mise en service planifiée · En maintenanc
 | 4 Dec | 60 located points (identifiers starting with `E900`) have no row in the static dataset | No power or connectors for them | Shown without charger details; excluded from filters that need them |
 | 4 Dec | CCS connector present on every 22 kW point, and missing on half of the 50 kW points | A connector does not tell the speed | "Fast" defined by power (43 kW or more); connectors used for compatibility only |
 | 4 Dec | Official station identifier (static dataset) vs address grouping | Possible mismatch between the two definitions of a station | Checked: 0 conflicts (393 official stations, 399 addresses); address grouping kept |
+| 23 Dec | Some stations have the same chance of a free charger at every hour, often 100% (rarely used stations) | The chart named 00:00 both best and busiest time | When best and worst hours differ by less than 5 points, one line says the hour makes no difference |
 | 29 Nov | GitHub Actions infrastructure errors ("Internal server error", Correlation ID): collection stopped from about 03:01 to 03:31 UTC on 29 Nov (about 6 failed runs) | Same as above; low impact (night, low activity) | Not caused by our code; collection resumed on its own. Exclude gaps over 15 minutes when computing session durations and building training data |
 
 ---
@@ -272,6 +273,15 @@ Data window: Wed 25 Nov 18:30 → Mon 30 Nov 09:15 (about 4.6 days, one full wee
 | 18 Dec | Retraining every night at 04:20 Paris, by cron-job.org and GitHub Actions | After the nightly mass update and the hourly load; one more day of data each night |
 | 18 Dec | API checks the database for a newer model every hour, falls back to `models/` | Switches models without restarting; still works locally without a database |
 | 18 Dec | MLflow optional | Development tool; the nightly job stores its scores in Postgres |
+| 19 Dec | Place search with IGN Géoplateforme, called by the browser | Free, no key, French addresses and places; the API stays unchanged |
+| 19 Dec | Closest stations by straight-line distance (haversine), computed in the browser | No routing service needed; the limit is stated in the list |
+| 23 Dec | Map-first layout: sidebar on desktop, bottom sheet on phones | The stacked controls left the map too little room, especially on phones |
+| 23 Dec | Pins sized by zoom; figure inside each pin from street level | Paris stays readable zoomed out; the answer is readable on the map zoomed in |
+| 23 Dec | One "any time" line when a station's chance varies by less than 5 points over the day | "Best" and "busiest" at the same hour misled drivers |
+| 31 Dec | API and map on Render's free plan (web service + static site); Neon and GitHub Actions unchanged | Free, builds from the Dockerfile, hosts both parts, redeploys on every push |
+| 31 Dec | `libgomp1` installed in the API image | LightGBM loads the OpenMP library at import; the slim image lacks it |
+| 31 Dec | Map built with `VITE_API_URL` pointing to the public API; `CORS_ORIGINS` set to the map's public address | Build-time vs run-time configuration, as in Docker |
+| 31 Dec | The free API's sleep accepted | A one-minute first load is fine for a portfolio project; the map itself is always on |
 
 ---
 
@@ -498,6 +508,18 @@ The design-decisions table above records each decision in one line. This section
 - **Choice:** `models/`, `mlflow.db`, `mlruns/`, `mlartifacts/` in `.gitignore`.
 - **Why:** they can be recreated from code and data, and binary files bloat the repository.
 
+### Deployment
+
+#### Render for the API and the map
+- **Choice:** Render's free plan: the API as a Docker web service (Frankfurt, 512 MB, 0.1 CPU), the map as a static site; both rebuilt from GitHub on every push to `main`.
+- **Alternatives:** Hugging Face Spaces (users reported free CPU access restricted in 2026); Fly.io or Railway (no lasting free plan); a static host (Cloudflare Pages, Vercel) for the map plus another host for the API; a rented server.
+- **Why:** one place for both parts, free without a card, builds directly from the existing Dockerfile, environment variables for secrets, logs, HTTPS and continuous deployment included.
+- **Trade-offs:** the free web service sleeps after 15 minutes idle and takes about a minute to wake; little CPU; Render may restart it at any time.
+- **Revisit when:** the app gets regular users (paid instance without sleep) or the API needs more memory.
+
+#### Same Docker image as locally
+- **Why:** the image already ran with Docker Compose, so production runs the same code and dependencies. The only addition was `libgomp1`, missing from the slim image and invisible on the laptop.
+
 ### Code organisation
 
 #### Package organised by pipeline stage, shared `config.py` and `db.py`
@@ -597,6 +619,8 @@ The design-decisions table above records each decision in one line. This section
 - [x] How often should the model be retrained? Every night at 04:20 Paris (18 Dec)
 - [ ] Should a nightly model be refused automatically if its evaluation is worse than the simple rules?
 - [ ] Can forecasts respect the connector and fast-charger filters?
+- [ ] Should the app or an alert warn when the served model is more than 36 hours old?
+- [ ] Is the one-minute wake-up of the free API acceptable for visitors, or worth a paid instance later?
 
 ---
 
@@ -631,8 +655,8 @@ cron-job.org
         → Postgres: model_versions (scores, description, model)
 Local runs: belib-train ~/projects/belib-data → models/ and MLflow (mlflow.db)
 
-Serving (on request)
-React map → FastAPI (api/main.py)
+Serving (on request) — online on Render since 31 Dec
+React map (Render static site) → FastAPI (api/main.py, Render web service, Docker)
   → live status: Paris open-data API (60 s cache)
   → specs, reliability, profiles: Postgres (pooled URL, 1-hour cache)
   → forecasts (/forecast): live status + point_last_change + station_habits
@@ -678,6 +702,7 @@ belib-forecast/
 ├── .github/workflows/
 │   ├── collect.yml                 data collection (every 5 minutes)
 │   ├── load.yml                    loading and station statistics (every hour)
+│   ├── train.yml                   nightly training and publishing (04:20 Paris)
 │   └── ci.yml                      lint, tests, frontend build (every push to main)
 ├── docs/                           NOTES.md, PROGRESS.md, PROJECT_GUIDE.md, PROJECT_V2.md, img/
 ├── frontend/                       React app + Dockerfile
@@ -709,6 +734,7 @@ Not committed: `.env`, `data/`, `models/`, `mlflow.db`, `mlruns/`, `mlartifacts/
 |---|---|---|
 | Development: API | `uv run fastapi dev src/belib_forecast/api/main.py` | http://127.0.0.1:8000 (docs: `/docs`) |
 | Development: frontend | `cd frontend && npm run dev` | http://localhost:5173 |
+| Online | https://belib-forecast.onrender.com (API: https://belib-forecast-api.onrender.com, docs at `/docs`) | — |
 | Docker: whole app | `docker compose up --build` (stop the development API first: same port 8000) | http://localhost:8080 (API on port 8000) |
 | Notebook | `uv run jupyter lab` | http://localhost:8888 |
 | Load data into Postgres (manual) | `uv run belib-load-events ~/projects/belib-data` | — |
@@ -724,8 +750,9 @@ Not committed: `.env`, `data/`, `models/`, `mlflow.db`, `mlruns/`, `mlartifacts/
 
 | Variable | Used by | Read at | Default / value |
 |---|---|---|---|
-| `CORS_ORIGINS` | API | Run time | `http://localhost:5173,http://127.0.0.1:5173`; `http://localhost:8080` in Docker |
-| `VITE_API_URL` | Frontend | Build time | `http://127.0.0.1:8000`; `http://localhost:8000` in Docker |
+| `CORS_ORIGINS` | API | Run time | `http://localhost:5173,http://127.0.0.1:5173`; `http://localhost:8080` in Docker; `https://belib-forecast.onrender.com` on Render |
+| `VITE_API_URL` | Frontend | Build time | `http://127.0.0.1:8000`; `http://localhost:8000` in Docker; `https://belib-forecast-api.onrender.com` on Render |
+| `PORT` | Render | Run time | `8000`, the port in the Dockerfile command |
 | `DATABASE_URL` | Loaders and statistics job (and API as fallback) | Run time | Direct connection string; `.env` locally, GitHub secret in Actions; read by `db.database_url()` |
 | `DATABASE_URL_POOLED` | API | Run time | Pooled connection string; `.env` locally |
 
@@ -745,8 +772,8 @@ If pre-commit reports "files were modified by this hook": `git add -A`, then com
 
 | Secret | Stored in | Notes |
 |---|---|---|
-| GitHub token | cron-job.org headers (both jobs) | Fine-grained, `belib-forecast` only, Actions: read and write |
-| Database URL | `.env` (laptop), GitHub secret `DATABASE_URL` (Actions) | Full URL; no quotes in the GitHub secret |
+| GitHub token | cron-job.org headers (three jobs: collect, load, train) | Fine-grained, `belib-forecast` only, Actions: read and write |
+| Database URL | `.env` (laptop), GitHub secret `DATABASE_URL` (Actions), Render environment variable (API) | Full URL; no quotes |
 
 Rules: never commit, paste in a chat or show in a screenshot; rotate immediately if exposed; `.env` is listed in `.gitignore` and `.dockerignore`; check `git status` before every commit.
 
@@ -770,15 +797,17 @@ Example: `curl -s -G http://localhost:8000/stations/profile --data-urlencode "ad
 ### Token
 
 - Fine-grained, repository `belib-forecast` only, permission Actions: read and write.
-- Used by both cron-job.org jobs (collection and loading).
-- Expires 23 Feb 2027. Renew a few days before and update the header in both jobs.
+- Used by the three cron-job.org jobs (collection, loading, training).
+- Expires 23 Feb 2027. Renew a few days before and update the header in all three jobs; when it expires, collection stops too, not only training.
 
 ### Weekly check
 
 - `runs.csv` has recent rows, about every 5 minutes
 - the `error` column is empty
 - `n_new_events` is not stuck at 0
-- cron-job.org history shows 204 responses for both jobs
+- cron-job.org: the three jobs are enabled and their history shows 204 responses
+- the "Train the arrival model" workflow ran every night, all green
+- `/model` on the live API shows a `trained_at` from the last night
 - the "Load data into Postgres" workflow ran about every hour, all green (events, static data and station statistics)
 - the freshness query in Neon returns times within the last hour
 - no unexpected gap between collector runs (normal gap: about 5 minutes):
@@ -790,9 +819,12 @@ FROM runs ORDER BY gap_before DESC NULLS LAST LIMIT 5;
 
 Known gaps: 25 Nov 17:21 → 19:25 UTC (setup); 29 Nov 03:01 → 03:31 UTC (GitHub incident).
 
+Known training gap: no model between 23 and 31 Dec (cron-job.org job created disabled).
+
 ### Planned monitoring
 
 - Alert when the latest collector run is more than 15 minutes old.
 - Alert when the latest load into Postgres is more than 2 hours old.
 - Compare each served forecast with what actually happened; track Brier score over time.
 - Alert when the station statistics are more than 2 hours old.
+- Alert when the served model is more than 36 hours old (the training gap of 23–31 Dec raised no error).

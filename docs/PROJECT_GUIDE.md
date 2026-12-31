@@ -3,7 +3,7 @@
 A complete explanation of the project: what it does, how every part works, why each decision was made, what the data shows, and what went wrong along the way.
 Written as the reference for the README, the portfolio case study and the blog posts.
 
-**Status:** 18 Dec 2026 · collection, database, API, map, Docker, tests and CI working · project redefined around drivers' needs (v2) · charger details, reliability and best times live on the map · arrival model with station habits, tracked in MLflow · forecasts served by the API and shown on the map with an arrival-time selector · model retrained every night on all the data and published to Postgres (online deployment next).
+**Status:** 31 Dec 2026 · collection, database, API, map, Docker, tests and CI working · project redefined around drivers' needs (v2) · charger details, reliability, best times and place search on the map · arrival model with station habits, tracked in MLflow · model retrained every night on all the data and published to Postgres · **online at https://belib-forecast.onrender.com** (monitoring next).
 
 ---
 
@@ -28,18 +28,21 @@ Written as the reference for the README, the portfolio case study and the blog p
 17. [The arrival model](#17-the-arrival-model)
 18. [Serving the forecasts](#18-serving-the-forecasts)
 19. [Organising the code](#19-organising-the-code)
-20. [Security and secrets](#20-security-and-secrets)
-21. [Problems met and how they were solved](#21-problems-met-and-how-they-were-solved)
-22. [What comes next](#22-what-comes-next)
-23. [Lessons learned](#23-lessons-learned)
-24. [Material for blog posts](#24-material-for-blog-posts)
-25. [Glossary](#25-glossary)
+20. [Deploying online](#20-deploying-online)
+21. [Security and secrets](#21-security-and-secrets)
+22. [Problems met and how they were solved](#22-problems-met-and-how-they-were-solved)
+23. [What comes next](#23-what-comes-next)
+24. [Lessons learned](#24-lessons-learned)
+25. [Material for blog posts](#25-material-for-blog-posts)
+26. [Glossary](#26-glossary)
 
 ---
 
 ## 1. The project in one page
 
 **What it is.** A web application that helps electric-car drivers in Paris answer one question: **"Where can I find a charger that works for my car, when I get there?"** It shows the 399 Belib' charging stations on a live map, with each station's power and connectors, its reliability and its best times to charge, and it forecasts the chance of a free charger when the driver arrives (in 15, 30 or 60 minutes).
+
+**Where to see it.** https://belib-forecast.onrender.com (free hosting: the first visit after a quiet period can take about a minute).
 
 **Why it exists.** It is a learning project to practise web development and MLOps on a real problem, end to end: collecting data, storing it, serving it through an API, showing it in a web interface, packaging and testing everything, and finally training, serving and monitoring a model.
 
@@ -59,6 +62,7 @@ Written as the reference for the README, the portfolio case study and the blog p
 | Backend | FastAPI, Pydantic, psycopg |
 | Frontend | React, TypeScript, Vite, Leaflet, OpenStreetMap |
 | Packaging | Docker, Docker Compose, nginx |
+| Hosting | Render (API and map), Neon (database), GitHub Actions (scheduled jobs) |
 | Quality | ruff, pytest, GitHub Actions CI |
 | Environment | uv (Python), npm (JavaScript) |
 
@@ -141,9 +145,9 @@ cron-job.org ──POST──▶ GitHub API (workflow_dispatch)
                                      ├─▶ production model on all the data
                                      └─▶ Postgres: model_versions (scores, model)
 
-SERVING — on request
-Browser (React + Leaflet map)
-   └─▶ FastAPI
+SERVING — on request (online on Render)
+Browser (React + Leaflet map, Render static site)
+   └─▶ FastAPI (Render web service, Docker)
          ├─▶ live status: Paris open-data API (60-second cache)
          ├─▶ charger details, reliability, best times: Postgres (1-hour cache)
          └─▶ forecasts: live status + serving tables + newest model (Postgres)
@@ -158,6 +162,7 @@ belib-forecast/
 ├── .github/workflows/
 │   ├── collect.yml          collection (every 5 minutes)
 │   ├── load.yml             loading and station statistics (every hour)
+│   ├── train.yml            nightly training and publishing
 │   └── ci.yml               lint, tests and frontend build on every push
 ├── docs/                    NOTES.md, PROGRESS.md, PROJECT_GUIDE.md, PROJECT_V2.md, img/
 ├── frontend/                React app + Dockerfile
@@ -410,21 +415,24 @@ The frontend is a React application written in TypeScript and built with Vite. T
 
 ### 9.2 What it shows
 
-- One circle per station.
+The page has two parts: a sidebar (search, arrival time, filters, details) and a full-height map. On a phone, the sidebar becomes a sheet at the bottom of the screen.
+
+- **Pins:** one per station. Zoomed in, each pin shows a figure: the number of free points, or the chance in % in forecast mode.
 - **Colour:** green if at least one point is free, red if all working points are busy, grey if none is working.
-- **Size:** the radius grows with the square root of the number of points, so the circle's *area* is proportional to the station's size.
-- **Header:** total points available, number of stations, time of the last update.
+- **Size:** pins grow with the station's number of points and with the zoom level.
 - **Refresh:** the map reloads the stations every minute without reloading the page.
+- **Search:** an address, a place or a station, or the device's location. The sidebar then lists the 6 closest stations, with straight-line distance and walking time. Addresses come from the IGN Géoplateforme service, called directly by the browser.
 - **Arrival time:** Now, in 15 min, in 30 min, in 1 hour; the colours then show the chance of a free charger at arrival (section 18.6).
-- **Filters:** connector type, and "fast chargers only (43 kW+)".
-- **Popup:** address; points available, charging and out of service; maximum power, connectors and free fast chargers; a reliability badge; and a chart of the chance of a free charger by hour, with weekday and weekend tabs and the best and busiest times (section 16); in forecast mode, the chance of a free charger at arrival.
+- **Filters:** connector type, and "Fast only (43 kW+)".
+- **Overview (nothing selected):** key figures for Paris and the best options for the chosen arrival time.
+- **Station panel (a station selected):** the forecast or the live count; points available, charging and out of service; maximum power, connectors and free fast chargers; reliability; and the chance of a free charger by hour, with weekday and weekend tabs (section 16).
 
 ### 9.3 How it works
 
 - **`useState`** holds data that, when changed, makes React redraw the page.
 - **`useEffect`** runs side work such as API calls. The function it returns runs when the component disappears; it is used to stop the refresh timer (`clearInterval`) and to cancel a pending request (`AbortController`).
 - **Three states for every request:** loading, error, success. A good interface always handles all three.
-- **The availability chart is its own component** and loads its data only when a popup opens, so the page makes a few small requests instead of 399 at load. Results are kept in a client-side cache for the whole visit, because history changes slowly.
+- **The availability chart is its own component** and loads its data only when a station is selected, so the page makes a few small requests instead of about 400 at load. Results are kept in a client-side cache for the whole visit, because history changes slowly.
 - **`encodeURIComponent`** and **`URLSearchParams`** make addresses and filter values safe to put in a URL.
 - **Changing a filter** triggers a new request with the filter values; the regular refresh keeps them.
 - **The TypeScript types mirror the Pydantic models**, so renaming a field in the API shows every place in the frontend that breaks.
@@ -701,7 +709,7 @@ The last 7 days are used rather than the whole history, because recent behaviour
 
 ### 16.4 Best times to charge
 
-Each popup shows a 24-bar chart: **the chance of finding at least one free charger at each hour**, with separate tabs for weekdays and the weekend (opening on today's type), the current hour highlighted, and two sentences: "Best time to come" and "Busiest time". Hours with no data appear as grey bars.
+The station panel shows a 24-bar chart: **the chance of finding at least one free charger at each hour**, with separate tabs for weekdays and the weekend (opening on today's type), the current hour marked, and two figures: "Best time" and "Busiest time". When the chance is about the same all day, one line says so instead. Hours with no data appear as grey bars.
 
 This chart replaced the first one, which showed the average number of arrivals per hour. Arrivals describe activity; the chance of a free charger answers the driver's question directly. Weekdays and weekends are separated because their shapes differ (section 12.3).
 
@@ -853,9 +861,9 @@ The API loads the model once, at the first request, and accepts only the horizon
 
 ### 18.6 On the map
 
-A selector "Arriving: Now · In 15 min · In 30 min · In 1 hour" sits above the map. "Now" keeps the live colours. The other choices fetch `/forecast` (refreshed every minute) and colour each station by the chance of a free charger at arrival: green for 80% or more, orange for 50 to 80%, red under 50%, grey without a forecast. The header counts the stations very likely to have a free charger, and each popup adds a line such as "If you arrive in 30 min: 84% chance of a free charger".
+A selector "Arriving: Now · In 15 min · In 30 min · In 1 hour" sits in the sidebar. "Now" keeps the live colours. The other choices fetch `/forecast` (refreshed every minute) and colour each station by the chance of a free charger at arrival: green for 80% or more, orange for 50 to 80%, red under 50%, grey without a forecast. The overview counts the stations very likely to have a free charger, and the station panel leads with the forecast, for example "If you arrive in 30 min: 84%, very likely".
 
-Two honest details. The model learned on whole stations, so forecasts ignore the connector and fast-charger filters, and the popup says so when a filter is active. If forecasts are unavailable, a message says so and the map keeps the live colours.
+Two honest details. The model learned on whole stations, so forecasts ignore the connector and fast-charger filters, and the station panel says so when a filter is active. If forecasts are unavailable, a message says so and the map keeps the live colours.
 
 ### 18.7 Known limits (16 Dec)
 
@@ -912,7 +920,50 @@ How the move was done safely: `git mv` to keep each file's history, the move com
 
 ---
 
-## 20. Security and secrets
+## 20. Deploying online
+
+On 31 Dec the app went online at **https://belib-forecast.onrender.com**. Until then, the API and the map only ran on the laptop; the data jobs already ran in the cloud.
+
+### 20.1 What runs where
+
+| Part | Where | Why there |
+|---|---|---|
+| Collection, loading, training | GitHub Actions, started by cron-job.org | Unchanged: free, no server (sections 6 and 18.9) |
+| Database and models | Postgres on Neon | Unchanged (section 7) |
+| API | Render web service, Docker, Frankfurt | Runs a program 24/7 and builds from the existing Dockerfile |
+| Map | Render static site | Only files built once: always on, no server code |
+
+**Render** is a hosting platform: it rents machines that run the code and gives each service a public HTTPS address. Connected to the GitHub repository, it rebuilds and redeploys both parts on every push to `main`: that is **continuous deployment**.
+
+### 20.2 The free plan
+
+The free web service has 512 MB of memory and a fraction of a CPU, enough for the API with pandas and LightGBM. It **sleeps after 15 minutes without requests**, and the next visitor waits about a minute while it starts again (a **cold start**). The map is a static site, so it never sleeps; it shows its loading state until the API answers. When the API wakes, it loads the newest model from Postgres, so the first visitor after a nightly training gets the fresh model.
+
+### 20.3 Configuration online
+
+The code did not change; only its configuration did, exactly as with Docker (section 10.4):
+
+| Variable | Service | Read at | Value |
+|---|---|---|---|
+| `DATABASE_URL` | API | Start | The Neon connection string, stored as a secret in Render |
+| `PORT` | API | Start | `8000`, the port in the Dockerfile command |
+| `CORS_ORIGINS` | API | Start | `https://belib-forecast.onrender.com`, the map's exact address |
+| `VITE_API_URL` | Map | Build | `https://belib-forecast-api.onrender.com` |
+
+`VITE_API_URL` is written into the JavaScript when the map is built, because that code runs in each visitor's browser; changing it needs a new build. `CORS_ORIGINS` is read when the API starts; without the map's address in it, the browser refuses to let the map read the API's answers. The API also has a **health check**: Render calls `/health` to know it is alive. Opening the API's root address returns `404 Not Found`, which is normal: it only answers on its endpoints.
+
+### 20.4 What the deployment revealed
+
+- **A missing system library.** The first deploy crashed at start with `libgomp.so.1: cannot open shared object file`. LightGBM loads the OpenMP library (`libgomp`) to use several CPU cores. It was installed on the laptop, so the problem never appeared there, but the `python:3.12-slim` image does not include it. One line in the Dockerfile installs it (`apt-get install libgomp1`).
+- **A training job that never ran.** Online, `/model` showed a model from 23 Dec, eight days old. The workflow had run only once, by hand: the cron-job.org job existed, with the right address and schedule, but its "Enable job" switch was off. Nothing turned red, because a job that is never started cannot fail, and the app kept answering with the old model. Once the job was enabled and tested, a new model was published; the API picked it up after a restart instead of waiting for its hourly check.
+
+The second problem is the stronger lesson: the most dangerous failures are the silent ones. Monitoring must check the outcome (the age of the served model), not only that each piece exists.
+
+### 20.5 The model trained on 31 Dec
+
+Data up to 31 Dec 08:45 UTC, evaluated on 20–31 Dec: Brier 0.0241, AUC on full stations 0.73. The score is much lower than on 18 Dec (0.0411), but not because the model got better: the holiday test period has fewer drivers, so free chargers are easier to predict for every method. As in section 18.9, the line to watch is the gap with the simple rules on the same period.
+
+## 21. Security and secrets
 
 **Secrets in this project:** the GitHub token used by cron-job.org, and the database connection strings.
 
@@ -921,7 +972,7 @@ How the move was done safely: `git mv` to keep each file's history, the move com
 - On the laptop they live in `.env`, listed in `.gitignore` and `.dockerignore`. `git check-ignore .env` confirms Git ignores it, and `git status` is checked before every commit.
 - In GitHub Actions, the database URL is an encrypted **repository secret**, hidden in logs. It is stored as the full URL without quotes, because GitHub does not interpret variables or strip quotes.
 - In Docker, the API container receives the URLs at start-up through `env_file`; they are never written into an image.
-- In production, each hosting platform stores secrets and passes them as environment variables. The code never changes: it always reads `os.environ`.
+- In production, Render stores the database URL as an environment variable of the API service and passes it at start-up. The code never changes: it always reads `os.environ`.
 
 **Least privilege everywhere:**
 - the GitHub token can only start workflows in one repository,
@@ -933,7 +984,7 @@ How the move was done safely: `git mv` to keep each file's history, the move com
 
 ---
 
-## 21. Problems met and how they were solved
+## 22. Problems met and how they were solved
 
 Each problem taught something specific.
 
@@ -962,31 +1013,34 @@ Each problem taught something specific.
 | Empty tables broke a merge | Empty columns have a different type than text columns | Same column types on both sides before merging | Test the "no data yet" case |
 | A commit made before replacing a file | Commit run too early | A new commit with the file, no `--amend` after a push | Never rewrite commits already pushed |
 | The served model had never seen the last days | It was the evaluation model (70% of the data) | Production model retrained on 100% with the same method | Evaluate, then retrain on everything |
+| The API crashed at start online | LightGBM needs `libgomp1`, absent from `python:3.12-slim` and already present on the laptop | Install it in the Dockerfile | Production images can lack what a laptop provides |
+| The nightly model was 8 days old | The cron-job.org training job had been created disabled | Enabled it and ran a test | A job that never starts raises no error: monitor the outcome |
+| The new model did not appear in `/model` | The API checks for a new model at most once an hour | Restart the service, or wait | Know the delays built into your own system |
 | Old documentation copied by mistake | The browser named the new downloads `PROGRESS(2).md`; the copy command took the old `PROGRESS.md` | Checked the "Last update" line, copied the right files, cleared old copies | Verify what was copied, not just that the command ran |
 
 ---
 
-## 22. What comes next
+## 23. What comes next
 
-### 22.1 Models
+### 23.1 Models
 - **More data:** several weekends, so the model can learn weekend behaviour, and longer station habits.
 - **Charger power as a feature:** a 50 kW point frees up faster than a 7 kW one.
 - **Forecasts that respect the filters** (connector, fast chargers).
 - **Wait or leave?** A second model for full stations, estimating the time until a charger frees up (step 20).
 - **Faster dataset building:** compute the features once and attach the three targets, instead of rebuilding everything per horizon.
 
-### 22.2 Serving and production (step 21)
-- **Online deployment** of the API and the map, with the model loaded from Postgres.
+### 23.2 Serving and production (step 21)
 - **Refuse a bad nightly model:** keep the previous one if the new evaluation does not beat the simple rules.
 - **Live evaluation:** each forecast compared automatically with what actually happened; calibration checked (does "70%" come true about 70% of the time?).
 - **Monitoring page:** forecast quality over time, data freshness, collector health; alerts when the last collection is more than 15 minutes old or the last load more than 2 hours old.
-- **Continuous deployment** of the app to a public URL.
+- **Model age alert:** warn when the served model is more than 36 hours old (the 23–31 Dec gap went unnoticed).
+- **Page title and description** of the map (still the default "frontend").
 - **A read-only database user** for the API.
 - **User research:** short conversations with electric-car drivers about which features they would use.
 
 ---
 
-## 23. Lessons learned
+## 24. Lessons learned
 
 1. **Look at the data before writing code.** The first exploration shaped every later decision.
 2. **Store changes, not snapshots.** Event sourcing gives full history at a fraction of the storage.
@@ -1012,10 +1066,12 @@ Each problem taught something specific.
 22. **Serving is where skew hides.** Build live features with the training code, and check each one against how it was built in training.
 23. **Evaluate on part of the data, serve a model trained on all of it.** Report the evaluation score with its period.
 24. **Generated models do not belong in Git.** Store them with their scores where the serving side can reach them, and publish on purpose.
+25. **Deploying reveals what the laptop hid.** A system library missing from the production image crashed the API at start.
+26. **Silent failures are the dangerous ones.** A disabled scheduler raised no error for eight days; check the outcome, not just the setup.
 
 ---
 
-## 24. Material for blog posts
+## 25. Material for blog posts
 
 ### Possible series
 
@@ -1032,7 +1088,8 @@ Each problem taught something specific.
 11. **"My new feature made the model worse."** The station habits leak: no test data used, yet the feature contained the answer in training; the fix with previous days only; why only same-cutoff runs can be compared.
 12. **"From notebook to map: serving a model without lying to it."** Training/serving skew, the 03:35 trap, precomputed serving tables, the arrival-time selector.
 13. **"A model that learns every night, for free."** Evaluation vs production model, why models stay out of Git, Postgres as a small model store, hot reload in the API.
-14. **"Retrospective."** What worked, what broke, what I would do differently.
+14. **"Shipping an ML app for €0."** Render, Neon and GitHub Actions; build-time vs run-time configuration; the missing `libgomp`; the training job that was off for eight days.
+15. **"Retrospective."** What worked, what broke, what I would do differently.
 
 ### Strong hooks and numbers
 
@@ -1051,6 +1108,8 @@ Each problem taught something specific.
 - One leaky feature: from "2% better than the baseline" to "worse than the baseline".
 - A car plugged in for 15 hours would have looked like it arrived 5 hours ago.
 - Retrained every night on 2.5 million rows, in 15 seconds, on a free GitHub machine.
+- Live for €0: map, API, database and three scheduled jobs on free plans.
+- One switch left off: eight days without a new model, and no error anywhere.
 
 ### Visuals to use
 
@@ -1068,7 +1127,7 @@ Each problem taught something specific.
 
 ---
 
-## 25. Glossary
+## 26. Glossary
 
 | Term | Meaning |
 |---|---|
@@ -1082,7 +1141,9 @@ Each problem taught something specific.
 | **Censored data** | Observations whose start or end is unknown |
 | **CI (continuous integration)** | Automatically checking every code change (lint, tests, build) |
 | **Connection pooler** | A middleman sharing a few database connections between many clients |
+| **Cold start** | The delay while a sleeping service starts again for the first request |
 | **Container** | A running instance of a Docker image |
+| **Continuous deployment (CD)** | Building and putting each change online automatically after a push |
 | **CORS** | Browser rule blocking cross-origin reads unless the server allows them |
 | **cron expression** | A schedule format: `*/5 * * * *` means every 5 minutes |
 | **CTE** | A named step in a SQL query (`WITH name AS (...)`) |
@@ -1096,6 +1157,8 @@ Each problem taught something specific.
 | **Git scraping** | Collecting data on a schedule and committing it to a Git repository |
 | **Graceful degradation** | Serving the last known data when a source fails |
 | **Gradient boosting** | Many small trees built one after another, each correcting the previous ones |
+| **Health check** | A small endpoint the platform calls to know the service is alive |
+| **Hosting platform** | A service that runs code on its machines and gives it a public address |
 | **Horizon** | How far ahead a forecast looks (15, 30 or 60 minutes) |
 | **Hot reload** | Switching to a new model without restarting the service |
 | **Idempotent** | Running an operation twice gives the same result as once |
@@ -1118,6 +1181,7 @@ Each problem taught something specific.
 | **Retraining** | Rebuilding a model regularly with the newest data |
 | **Scale to zero** | A database that sleeps when unused and costs no compute |
 | **Serving** | Using a trained model to answer live requests |
+| **Static site** | A site made only of files built once, served without running server code |
 | **Staging table** | A temporary table used to load data before moving it into the real one |
 | **Target** | What a model predicts |
 | **Time split** | Training on the past and testing on the most recent period |

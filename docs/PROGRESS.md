@@ -3,7 +3,7 @@
 Helping electric-car drivers in Paris find a Belib' charger that works for their car, when they get there.
 Goal: learn web development and MLOps through one end-to-end data science project.
 
-**Started:** 25 Nov 2026 · **Target:** about 4 weeks · **Repo:** https://github.com/RimeAabil/belib-forecast · **Last update:** 18 Dec 2026
+**Started:** 25 Nov 2026 · **Target:** about 4 weeks · **Repo:** https://github.com/RimeAabil/belib-forecast · **Live app:** https://belib-forecast.onrender.com · **Last update:** 31 Dec 2026
 
 Since 4–5 Dec the project follows the **v2 definition** (see `docs/PROJECT_V2.md`): instead of one 30-minute forecast, it answers four driver questions (fast chargers and connectors, reliability and best times, arrival forecast, wait or leave).
 
@@ -17,18 +17,19 @@ Since 4–5 Dec the project follows the **v2 definition** (see `docs/PROJECT_V2.
 | Database loading (24/7) | Done | cron-job.org → GitHub Actions → Postgres on Neon, every hour at minute 7: events, static data, station statistics |
 | Database (Postgres on Neon) | Done | Tables `points`, `events`, `runs`, `point_specs`, `station_profiles`, `station_reliability`, `station_habits`, `point_last_change`, `model_versions` |
 | Backend (FastAPI) | Done | Live stations with power, connectors and reliability; filters; `/stations/profile` (chance of a free charger by hour); `/forecast?horizon=15/30/60` (arrival forecasts); `/model` (model in use and its scores); newest model loaded from the database every hour |
-| Frontend (React + Leaflet) | Done | Station map (399 stations), filters (connector, fast only), reliability badge, "best time to come" chart, arrival-time selector (Now, 15, 30, 60 min) with forecast colours |
+| Frontend (React + Leaflet) | Done | Map-first layout: sidebar on desktop, bottom sheet on phones; place search with the 6 closest stations; pins that show a figure when zoomed in; filters (connector, fast only), reliability, "best times" chart, arrival-time selector (Now, 15, 30, 60 min) with forecast colours |
 | Docker | Done | `docker compose up --build` works; with the database URL, the API container loads the model from Postgres |
-| Nightly training | Done | cron-job.org → GitHub Actions (`train.yml`) every night at 04:20 Paris: evaluation, production model on all the data, published to Postgres |
+| Nightly training | Done | cron-job.org → GitHub Actions (`train.yml`) every night at 04:20 Paris: evaluation, production model on all the data, published to Postgres. The cron-job.org job had been created disabled; enabled on 31 Dec |
 | Tests and CI | Done | 64 pytest tests; CI on every push to `main`; pre-commit hooks |
 | Exploratory analysis | Done | `notebooks/01_eda.ipynb` (behaviour), `notebooks/02_dataset.ipynb` (training data, baseline, feature study) |
 | Project redefinition (v2) | Done | `docs/PROJECT_V2.md`, 4–5 Dec |
 | v2 feature 1: fast chargers and connectors | Done | Step 16 |
 | v2 feature 2: reliability and best times | Done | Step 17 |
-| v2 feature 3: arrival forecast | Done (not yet online) | Steps 18, 18b, 19 and 21 parts 1–2: model with station habits, retrained every night on all the data, served by `/forecast`, shown on the map; online deployment is step 21 part 3 |
+| v2 feature 3: arrival forecast | Done, online | Steps 18, 18b, 19 and 21 parts 1–3: model with station habits, retrained every night on all the data, served by `/forecast`, shown on the map, deployed on 31 Dec |
 | v2 feature 4: wait or leave | Not started | Step 20 |
 | Code organisation | Done | Package organised by pipeline stage (`ingest/`, `stats/`, `ml/`, `api/`), shared `config.py` and `db.py`, short commands (`belib-train`...) |
-| Deployment and monitoring | In progress | Step 21: production model and nightly training done; online deployment and monitoring next |
+| Online deployment | Done | 31 Dec, Render free plan: API (Docker web service) and map (static site), redeployed on every push to `main` |
+| Monitoring | Not started | Step 21 part 4 |
 
 ---
 
@@ -116,6 +117,9 @@ Since 4–5 Dec the project follows the **v2 definition** (see `docs/PROJECT_V2.
 - [x] Step 19 part 3: `ml/predict.py` builds live features with the training functions and calls the model; `/forecast?horizon=15|30|60`
 - [x] Step 19 part 3: works without the database (less precise); 503 without a model; 422 for other horizons; unseen arrondissements passed as unknown
 - [x] Step 19 part 4: arrival-time selector on the map (Now, 15, 30, 60 min), forecast colours (80%+, 50–80%, under 50%), forecast line in each popup
+- [x] Frontend v3 (19–23 Dec): place search (addresses from IGN Géoplateforme, stations, device location) with the 6 closest stations, distance and walking time
+- [x] Frontend v3: map-first layout (sidebar on desktop, bottom sheet on phones), overview with the best options, pins sized by zoom with a figure when zoomed in
+- [x] Frontend v3: "best times" chart shows one line when the chance is the same all day (best and busiest time were both 00:00 at 100%)
 - [ ] Step 20: wait-or-leave model for full stations
 - [ ] User research: short conversations with electric-car drivers
 
@@ -137,11 +141,15 @@ Since 4–5 Dec the project follows the **v2 definition** (see `docs/PROJECT_V2.
 - [x] Part 2: nightly training workflow (`train.yml`), triggered by cron-job.org at 04:20 Paris
 - [x] Part 2: the API loads the newest model from the database, checks every hour, falls back to `models/`; `/model` endpoint
 - [x] Part 2: MLflow optional (skipped on GitHub Actions, where scores go to Postgres)
-- [ ] Part 3: app deployed online with a public URL (API and map)
+- [x] Part 3: app deployed online with a public URL (API and map), 31 Dec
+- [x] Part 3: API image installs `libgomp1` (LightGBM crashed at start without it)
+- [x] Part 3: nightly training job enabled in cron-job.org; first scheduled-style run and model published on 31 Dec
+- [ ] Part 3: page title and description in `frontend/index.html` (still "frontend")
 - [ ] Part 4: each forecast compared automatically with what actually happened
 - [ ] Part 4: monitoring page: quality over time (gain over the simple rules), data freshness, collector health
-- [ ] CD: automatic deploy on push
-- [ ] App deployed online with a public URL
+- [x] CD: automatic deploy on push (Render)
+- [x] App deployed online with a public URL
+- [ ] Alert when the served model is more than 36 hours old
 - [ ] README: architecture diagram, results, lessons learned, CI badge
 - [ ] Demo video
 - [ ] Portfolio case study
@@ -351,6 +359,28 @@ What it means:
 - Scores are not compared with earlier runs directly (different test period); the gap with the simple rules is.
 - Published to Postgres and served: `/model` reports source "database", Brier 0.0411.
 
+### Model trained on 31 Dec (first scheduled-style run online)
+
+Data from 25 Nov to 31 Dec 08:45 UTC; evaluation on 20 → 31 Dec; read by the deployed API from Postgres.
+
+| Metric | Value |
+|---|---|
+| Brier (LightGBM, all horizons) | 0.0241 |
+| AUC full now | 0.7312 |
+
+What it means:
+- The Brier score is much lower than on 18 Dec (0.0411), but the test period changed: 20–31 Dec is a holiday period with fewer drivers, so free chargers are easier to predict for every method. The gap with the simple rules on the same period is what counts.
+- The model had not been retrained between 23 and 31 Dec: the nightly job existed in cron-job.org but was disabled, and the app kept serving the 23 Dec model without any error.
+
+### Deployment (31 Dec)
+
+| Part | Where | Address |
+|---|---|---|
+| Map | Render static site (always on) | https://belib-forecast.onrender.com |
+| API | Render web service, Docker, Frankfurt, free plan (512 MB, sleeps after 15 min idle) | https://belib-forecast-api.onrender.com |
+| Database | Neon (unchanged) | — |
+| Scheduled jobs | GitHub Actions started by cron-job.org (unchanged) | — |
+
 ### Serving inputs (12 Dec, first load from local data)
 
 | Table | Rows |
@@ -364,7 +394,7 @@ What it means:
 
 | Item | Date |
 |---|---|
-| GitHub token expires (renew a few days before) | 23 Feb 2027 |
+| GitHub token expires (renew around 15 Feb, then update all three cron-job.org jobs: collect, load, train) | 23 Feb 2027 |
 
 ---
 
@@ -388,6 +418,8 @@ What it means:
 - [ ] First green nightly training run in GitHub Actions
 - [ ] MLflow run page
 - [ ] Monitoring page
+- [ ] Live app on Render, desktop and phone
+- [ ] Place search with the closest stations
 
 ---
 
@@ -547,6 +579,18 @@ Short reference definitions. Rewrite them in your own words when you can.
 - **Hot reload:** the API checks the database every hour and switches to a new model without restarting.
 - **Reading quality over time:** a worse score can mean a harder test period; the gap with the simple rules on the same period is the line to watch.
 
+### Deployment
+- **Hosting platform (Render):** rents a machine that runs the code 24/7 and gives it a public HTTPS address; connected to GitHub, it rebuilds on every push.
+- **Web service vs static site:** a web service runs a program (the API); a static site only serves files built once (the map's HTML, CSS and JavaScript), so it is cheap and always on.
+- **Sleeping free service and cold start:** the free API stops after 15 minutes without requests; the next visitor waits about a minute while it starts again.
+- **Continuous deployment (CD):** every push to `main` is built and put online automatically.
+- **`PORT` and health check:** the platform must know which port the app listens on, and calls `/health` to check it is alive.
+- **System libraries in slim images:** `python:3.12-slim` lacks some Linux libraries that Python packages load at run time; LightGBM needs `libgomp1` (OpenMP). A laptop hides the problem because the library is already installed.
+- **Build-time vs run-time, online:** `VITE_API_URL` is written into the map when it is built (change it, then redeploy); `CORS_ORIGINS` is read when the API starts and must match the map's address exactly.
+- **`404 Not Found` at the API's root:** normal; the API only answers on its endpoints (`/health`, `/model`, `/docs`).
+- **A disabled job fails silently:** nothing turns red when a scheduler never starts a job; check the outcome (here `trained_at` in `/model`), not only that the job exists.
+- **Hot reload, in practice:** after a new model is published, the API switches within an hour, or at once after a restart.
+
 ### Docker
 - **Image vs container:** an image is a frozen package (code, dependencies, system); a container is a running instance of it.
 - **Dockerfile:** the recipe used to build an image.
@@ -690,3 +734,23 @@ Short reference definitions. Rewrite them in your own words when you can.
 - 64 tests pass.
 - Lesson: duplicate names in the Downloads folder (`PROGRESS(2).md`) can make a copy command take an old file; clear old copies before downloading.
 - Next: deploy the API and the map online (step 21 part 3).
+
+### 19–23 Dec 2026
+- Place search: addresses and places from IGN Géoplateforme (free, no key), stations by name, or the device's location; the sidebar lists the 6 closest stations with straight-line distance, walking time and live or predicted status.
+- Map-first layout: sidebar next to a full-height map on desktop, bottom sheet on phones; overview with key figures and the best options; pins small when zoomed out, with a figure inside when zoomed in.
+- Fixed the "best times" chart showing 00:00 as both best and busiest time at 100%: when every hour has about the same chance, one line says so.
+
+### 30 Dec 2026
+- Wrote the complete `README.md`; its setup, training and forecast steps were tested in a clean clone.
+- Fixed the API Docker image: it crashed at startup because LightGBM needs `libgomp1`, absent from `python:3.12-slim`.
+- Added `.env` to `.dockerignore`, as the documentation already said.
+- Updated the guide for the sidebar, the place search and the station panel.
+- Found that `train.yml` had run only once (23 Dec): the nightly cron-job.org trigger must be checked.
+
+### 31 Dec 2026
+- Deployed the app on Render (free plan): the API as a Docker web service, the map as a static site; both redeploy on every push to `main`. Live at https://belib-forecast.onrender.com.
+- First deploy crashed at start: `libgomp.so.1` missing; the `libgomp1` line in the Dockerfile fixed it once pushed.
+- Configured `DATABASE_URL`, `PORT` and `CORS_ORIGINS` on the API, `VITE_API_URL` on the map.
+- `/model` online showed a model from 23 Dec: the cron-job.org training job was disabled ("Enable job" off). Enabled and tested it; after restarting the API, `/model` showed the new model (trained 09:16 UTC, Brier 0.0241 on the holiday test period 20–31 Dec).
+- Lesson: a scheduler that never starts a job raises no error, and the app keeps working on an old model; monitoring must check the model's age.
+- Next: page title, monitoring (model age, forecast quality over time), wait-or-leave (step 20).
