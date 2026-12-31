@@ -114,6 +114,29 @@ def test_connector_filter_counts_only_matching_points(client_with_specs):
     assert (stations[0]["total"], stations[0]["available"]) == (1, 1)
 
 
+def test_several_connectors_keep_points_with_any_of_them(client_with_specs):
+    # Point 1 has CCS, point 2 has Domestic: both count
+    stations = client_with_specs.get(
+        "/stations", params=[("connector", "CCS"), ("connector", "Domestic")]
+    ).json()
+    assert (stations[0]["total"], stations[0]["available"]) == (2, 1)
+
+
+def test_several_connectors_still_leave_out_points_with_none_of_them(client_with_specs):
+    # Only point 1 has CHAdeMO, and neither point has Type 3
+    stations = client_with_specs.get(
+        "/stations", params=[("connector", "CHAdeMO"), ("connector", "Type 3")]
+    ).json()
+    assert (stations[0]["total"], stations[0]["occupied"]) == (1, 0)
+
+
+def test_one_unknown_connector_among_several_is_rejected(client_with_specs):
+    response = client_with_specs.get(
+        "/stations", params=[("connector", "CCS"), ("connector", "Tesla")]
+    )
+    assert response.status_code == 422
+
+
 def test_power_filter_can_exclude_every_station(client_with_specs):
     assert client_with_specs.get("/stations", params={"min_power": 100}).json() == []
 

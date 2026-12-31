@@ -1,13 +1,13 @@
-// Arrival-time selector (the main control), filters and the map legend.
+// Arrival-time selector (the main control), filters as chips, and the map legend.
 import { ARRIVALS, CONNECTORS, FAST_KW, formatTime, type Arrival } from "../lib/api";
 import { useLang } from "../lib/i18n";
-import { ClockIcon } from "./Icons";
+import { BoltIcon, ClockIcon } from "./Icons";
 
 type Props = {
   arrival: Arrival;
   onArrival: (a: Arrival) => void;
-  connector: string;
-  onConnector: (c: string) => void;
+  connectors: string[]; // empty = any connector
+  onConnectors: (c: string[]) => void;
   fastOnly: boolean;
   onFastOnly: (v: boolean) => void;
   forecastError: string | null;
@@ -38,7 +38,7 @@ function ModeText(p: Props) {
   }
   return (
     <span className="mode">
-      {t.showingThe} <strong>{t.prediction}</strong>, {t.updated}{" "}
+      {t.showingThe} <strong className="mode__accent">{t.prediction}</strong>, {t.updated}{" "}
       <span className="num">{formatTime(p.forecastUpdatedAt)}</span>
     </span>
   );
@@ -48,9 +48,9 @@ export default function Controls(p: Props) {
   const { t } = useLang();
   return (
     <section className="controls" aria-label={t.arrivalAndFilters}>
-      <div className="controls__group">
-        <span className="controls__label" id="arrival-label">
-          <ClockIcon size={15} /> {t.arriving}
+      <div className="control-block">
+        <span className="eyebrow" id="arrival-label">
+          <ClockIcon size={13} /> {t.arriving}
         </span>
         <div className="segmented" role="radiogroup" aria-labelledby="arrival-label">
           {ARRIVALS.map(({ value }) => (
@@ -66,36 +66,51 @@ export default function Controls(p: Props) {
             </button>
           ))}
         </div>
+        <ModeText {...p} />
       </div>
-      <ModeText {...p} />
 
-      <div className="controls__group controls__filters">
-        <label className="select">
-          {t.connector}
-          <select name="connector" value={p.connector} onChange={(e) => p.onConnector(e.target.value)}>
-            <option value="">{t.anyConnector}</option>
-            {CONNECTORS.map((c) => (
-              <option key={c} value={c}>
-                {t.connectorName(c)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="toggle">
-          <input
-            type="checkbox"
-            name="fast-only"
-            checked={p.fastOnly}
-            onChange={(e) => p.onFastOnly(e.target.checked)}
-          />
-          <span className="toggle__track" aria-hidden="true">
-            <span className="toggle__thumb" />
+      <div className="control-block control-block--filters">
+        <span className="eyebrow">
+          {t.filters}
+          <span className={`updating ${p.updating ? "is-visible" : ""}`} aria-live="polite">
+            {p.updating && <span className="spinner" aria-label={t.updating} />}
           </span>
-          {t.fastOnly(FAST_KW)}
-        </label>
-        <span className={`updating ${p.updating ? "is-visible" : ""}`} aria-live="polite">
-          {p.updating && <span className="spinner" aria-label={t.updating} />}
         </span>
+        <div className="chips" role="group" aria-label={t.connector}>
+          <button
+            type="button"
+            aria-pressed={p.connectors.length === 0}
+            className={`chip ${p.connectors.length === 0 ? "is-active" : ""}`}
+            onClick={() => p.onConnectors([])}
+          >
+            {t.anyConnector}
+          </button>
+          {CONNECTORS.map((c) => {
+            const on = p.connectors.includes(c);
+            return (
+              <button
+                key={c}
+                type="button"
+                aria-pressed={on}
+                className={`chip ${on ? "is-active" : ""}`}
+                // Toggle this connector; the others stay as they are
+                onClick={() =>
+                  p.onConnectors(on ? p.connectors.filter((x) => x !== c) : [...p.connectors, c])
+                }
+              >
+                {t.connectorName(c)}
+              </button>
+            );
+          })}
+        </div>
+        <button
+          type="button"
+          className={`chip chip--fast ${p.fastOnly ? "is-active" : ""}`}
+          aria-pressed={p.fastOnly}
+          onClick={() => p.onFastOnly(!p.fastOnly)}
+        >
+          <BoltIcon size={13} /> {t.fastChip(FAST_KW)}
+        </button>
       </div>
     </section>
   );

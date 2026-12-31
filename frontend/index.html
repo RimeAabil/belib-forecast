@@ -4,7 +4,19 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#172b3a" />
+    <meta name="theme-color" content="#0a0c0f" />
+    <script>
+      // Apply the theme before the page draws: the saved choice, else the system setting
+      (function () {
+        var theme = "dark";
+        try {
+          var saved = localStorage.getItem("belib-theme");
+          if (saved === "light" || saved === "dark") theme = saved;
+          else if (window.matchMedia("(prefers-color-scheme: light)").matches) theme = "light";
+        } catch (e) {}
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
     <title>Belib' Forecast: Paris EV charging availability</title>
     <meta
       name="description"

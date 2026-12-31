@@ -1,18 +1,21 @@
-// Sidebar header: product name, when the live data was last updated, and the language switch.
+// Top navigation: brand, search (passed in), live indicator and language switch.
+import type { ReactNode } from "react";
 import { formatTime } from "../lib/api";
 import { useLang } from "../lib/i18n";
-import { BoltIcon } from "./Icons";
+import { useTheme } from "../lib/theme";
+import { BoltIcon, MoonIcon, SunIcon } from "./Icons";
 
-type Props = { updatedAt: Date | null; refreshing: boolean; error: string | null };
+type LiveProps = { updatedAt: Date | null; refreshing: boolean; error: string | null };
 
-export function LiveText({ updatedAt, refreshing, error }: Props) {
+export function LiveText({ updatedAt, refreshing, error }: LiveProps) {
   const { t } = useLang();
   if (error) return <span className="live live--error">{t.liveUnavailable}</span>;
   if (refreshing && !updatedAt) return <span className="live">{t.liveLoading}</span>;
   return (
     <span className="live">
-      <span className="live__dot" aria-hidden="true" />
-      {t.liveUpdated} <span className="num">{formatTime(updatedAt)}</span>
+      <span className="pulse-dot" aria-hidden="true" />
+      <span className="live__text">{t.liveUpdated}</span>{" "}
+      <span className="num">{formatTime(updatedAt)}</span>
     </span>
   );
 }
@@ -38,19 +41,37 @@ export function LangSwitch() {
   );
 }
 
-export default function TopBar(p: Props) {
+// Sun in dark mode (switch to light), moon in light mode (switch to dark)
+export function ThemeToggle() {
+  const { theme, toggle } = useTheme();
+  const { t } = useLang();
+  const label = theme === "dark" ? t.toLight : t.toDark;
   return (
-    <header className="topbar">
-      <span className="brand__mark">
-        <BoltIcon size={18} />
-      </span>
-      <div className="brand__text">
-        <div className="brand__name">Belib' Forecast</div>
-        <div aria-live="polite">
-          <LiveText {...p} />
-        </div>
+    <button type="button" className="theme-toggle" onClick={toggle} aria-label={label} title={label}>
+      {theme === "dark" ? <SunIcon key="sun" size={15} /> : <MoonIcon key="moon" size={15} />}
+    </button>
+  );
+}
+
+export default function TopBar({ search, ...live }: LiveProps & { search: ReactNode }) {
+  return (
+    <header className="topnav">
+      <div className="brand">
+        <span className="brand__mark" aria-hidden="true">
+          <BoltIcon size={17} />
+        </span>
+        <span className="brand__name">
+          Belib'<span className="brand__suffix"> Forecast</span>
+        </span>
       </div>
-      <LangSwitch />
+      <div className="topnav__search">{search}</div>
+      <div className="topnav__end">
+        <div aria-live="polite" className="topnav__live">
+          <LiveText {...live} />
+        </div>
+        <ThemeToggle />
+        <LangSwitch />
+      </div>
     </header>
   );
 }

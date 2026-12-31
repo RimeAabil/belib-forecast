@@ -11,6 +11,7 @@ type Props = {
   origin: { lat: number; lon: number; label: string } | null;
   toneOf: (s: Station) => Tone;
   labelOf: (s: Station) => string; // the figure shown in a pin when zoomed in
+  tooltipOf: (s: Station) => string; // the status line under the address on hover
   focus: { adresse: string; n: number } | null; // fly to this station (from a list or a shared link)
   selected: string | null;
   onSelect: (adresse: string | null) => void;
@@ -130,6 +131,7 @@ export default function StationMap({
   origin,
   toneOf,
   labelOf,
+  tooltipOf,
   focus,
   selected,
   onSelect,
@@ -153,7 +155,7 @@ export default function StationMap({
         zoomControl={false}
         attributionControl={true}
       >
-        {/* OpenStreetMap tiles: free, no key; softened in styles.css (.leaflet-tile-pane) */}
+        {/* OpenStreetMap tiles: free, no key; turned into a dark map in styles.css (.leaflet-tile-pane) */}
         <TileLayer
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -193,7 +195,8 @@ export default function StationMap({
               eventHandlers={{ click: () => onSelect(s.adresse) }}
             >
               <Tooltip direction="top" offset={[0, -10]} opacity={1} className="pin-tooltip">
-                {s.adresse}
+                <span className="pin-tooltip__name">{s.adresse}</span>
+                <span className={`pin-tooltip__status tone-text-${toneOf(s)}`}>{tooltipOf(s)}</span>
               </Tooltip>
             </Marker>
           );

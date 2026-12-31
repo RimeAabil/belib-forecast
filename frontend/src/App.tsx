@@ -1,6 +1,7 @@
 // Belib' Forecast: live and predicted availability of Paris EV charging stations.
-// Layout: a sidebar (search, arrival time, filters, details) next to a full-height map.
-// On a phone the sidebar becomes a bottom sheet over the map.
+// Layout: top navigation (brand, search, live status), a control panel on the left,
+// the map in the centre, and the station details floating over the map on the right.
+// On a phone the control panel and the station details become sheets over a full-screen map.
 import { useCallback, useEffect, useState } from "react";
 import "./styles.css";
 import Controls, { Legend } from "./components/Controls";
@@ -9,17 +10,16 @@ import Overview from "./components/Overview";
 import SearchBar, { type Origin } from "./components/SearchBar";
 import StationMap from "./components/StationMap";
 import StationPanel from "./components/StationPanel";
-import TopBar, { LangSwitch, LiveText } from "./components/TopBar";
-import { BoltIcon } from "./components/Icons";
+import TopBar, { LiveText } from "./components/TopBar";
 import type { Arrival, Station } from "./lib/api";
 import { useFavourites } from "./lib/favorites";
-import { useForecasts, useStations } from "./lib/hooks";
-import { useLang } from "./lib/i18n";
+import { useForecasts, useStationHorizons, useStations } from "./lib/hooks";
+import { formatPct, useLang } from "./lib/i18n";
 import { setStationInUrl, stationFromUrl } from "./lib/share";
 import { forecastTone, liveTone } from "./lib/status";
 
 export default function App() {
-  const [connector, setConnector] = useState(""); // "" = any connector
+  const [connectors, setConnectors] = useState<string[]>([]); // empty = any connector
   const [fastOnly, setFastOnly] = useState(false);
   const [arrival, setArrival] = useState<Arrival>(0);
   // A shared link (?station=...) opens that station straight away
@@ -31,9 +31,9 @@ export default function App() {
   const [origin, setOrigin] = useState<Origin | null>(null); // searched place
   const [sheetOpen, setSheetOpen] = useState(false); // phone only
 
-  const { t } = useLang();
+  const { t, lang } = useLang();
   const { favourites, isFavourite, toggle: toggleFavourite } = useFavourites();
-  const live = useStations(connector, fastOnly);
+  const live = useStations(connectors, fastOnly);
   const forecast = useForecasts(arrival);
 
   // Predicted colours only when predictions are actually there
@@ -56,13 +56,24 @@ export default function App() {
     [usePrediction, forecast.forecasts]
   );
 
+  // The status line in each pin's tooltip
+  const tooltipOf = useCallback(
+    (s: Station) => {
+      if (!usePrediction) return t.tipLive(s.available, s.total);
+      const p = forecast.forecasts.get(s.adresse);
+      return p === undefined ? t.tipNoForecast : t.tipForecast(formatPct(p, lang));
+    },
+    [usePrediction, forecast.forecasts, t, lang]
+  );
+
   // The panel follows the latest data; it closes if filters hide the station
   const station = live.stations.find((s) => s.adresse === selected) ?? null;
+  const horizons = useStationHorizons(station ? station.adresse : null);
 
   // On a phone, open the sheet when there is something to show
   useEffect(() => {
-    if (station || origin) setSheetOpen(true);
-  }, [station, origin]);
+    if (origin) setSheetOpen(true);
+  }, [origin]);
 
   // The page address follows the open station, so it can be copied or bookmarked
   useEffect(() => {
@@ -76,10 +87,26 @@ export default function App() {
   }, []);
 
   const updating = live.updating && !live.loading;
+  const liveProps = { updatedAt: live.updatedAt, refreshing: live.refreshing, error: live.error };
 
   return (
-    <div className={`app ${sheetOpen ? "sheet-open" : ""}`}>
-      <aside className="sidebar" aria-label={t.searchAndDetails}>
+    <div className={`app ${sheetOpen ? "sheet-open" : ""} ${station ? "has-detail" : ""}`}>
+      <TopBar
+        {...liveProps}
+        search={
+          <SearchBar
+            stations={live.stations}
+            origin={origin}
+            onOrigin={(o) => {
+              setOrigin(o);
+              setSelected(null);
+            }}
+            onStation={openStation}
+          />
+        }
+      />
+
+      <aside className="side" aria-label={t.searchAndDetails}>
         <button
           type="button"
           className="sheet-handle"
@@ -89,59 +116,31 @@ export default function App() {
         >
           <span />
         </button>
-
-        <TopBar updatedAt={live.updatedAt} refreshing={live.refreshing} error={live.error} />
-
-        <div className="side-controls">
-          <SearchBar
-            stations={live.stations}
-            origin={origin}
-            onOrigin={(o) => {
-              setOrigin(o);
-              setSelected(null);
-            }}
-            onStation={openStation}
-            onActivate={() => setSheetOpen(true)}
-          />
-          <Controls
-            arrival={arrival}
-            onArrival={setArrival}
-            connector={connector}
-            onConnector={setConnector}
-            fastOnly={fastOnly}
-            onFastOnly={setFastOnly}
-            forecastError={forecast.error}
-            forecastLoading={forecast.loading}
-            forecastUpdatedAt={forecast.updatedAt}
-            updating={updating}
-          />
+        <div className="side__live">
+          <LiveText {...liveProps} />
         </div>
 
-        <div className="side-body">
+        <Controls
+          arrival={arrival}
+          onArrival={setArrival}
+          connectors={connectors}
+          onConnectors={setConnectors}
+          fastOnly={fastOnly}
+          onFastOnly={setFastOnly}
+          forecastError={forecast.error}
+          forecastLoading={forecast.loading}
+          forecastUpdatedAt={forecast.updatedAt}
+          updating={updating}
+        />
+
+        <div className="side__body">
           {live.error && !live.loading && (
             <div className="banner" role="alert">
-              {t.liveRefreshFailed(live.error)}{" "}
-              {live.stations.length > 0 ? t.showingLastData : t.retrying}
+              {t.liveRefreshFailed(live.error)} {live.stations.length > 0 ? t.showingLastData : t.retrying}
             </div>
           )}
 
-          {station ? (
-            <StationPanel
-              key={station.adresse}
-              station={station}
-              arrival={arrival}
-              onArrival={setArrival}
-              pFree={forecast.forecasts.get(station.adresse)}
-              forecastReady={forecastReady}
-              forecastError={forecast.error}
-              connector={connector}
-              fastOnly={fastOnly}
-              onClose={() => setSelected(null)}
-              backToNearby={origin ? origin.label : null}
-              isFavourite={isFavourite(station.adresse)}
-              onToggleFavourite={() => toggleFavourite(station.adresse)}
-            />
-          ) : origin ? (
+          {origin ? (
             <NearbyList
               origin={origin}
               stations={live.stations}
@@ -173,18 +172,11 @@ export default function App() {
           origin={origin}
           toneOf={toneOf}
           labelOf={labelOf}
+          tooltipOf={tooltipOf}
           focus={focus}
           selected={station ? station.adresse : null}
           onSelect={setSelected}
         >
-          {/* Phone only: the product name and freshness, over the map */}
-          <div className="map-badge">
-            <span className="brand__mark brand__mark--small">
-              <BoltIcon size={14} />
-            </span>
-            <LiveText updatedAt={live.updatedAt} refreshing={live.refreshing} error={live.error} />
-            <LangSwitch />
-          </div>
           <Legend predicted={usePrediction} />
           {live.loading && (
             <div className="map-overlay">
@@ -195,6 +187,22 @@ export default function App() {
             <div className="map-overlay">{t.noStationFilters}</div>
           )}
         </StationMap>
+
+        {station && (
+          <StationPanel
+            key={station.adresse}
+            station={station}
+            arrival={arrival}
+            onArrival={setArrival}
+            horizons={horizons}
+            connectors={connectors}
+            fastOnly={fastOnly}
+            onClose={() => setSelected(null)}
+            backToNearby={origin ? origin.label : null}
+            isFavourite={isFavourite(station.adresse)}
+            onToggleFavourite={() => toggleFavourite(station.adresse)}
+          />
+        )}
       </main>
     </div>
   );

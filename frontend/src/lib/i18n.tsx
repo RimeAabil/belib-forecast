@@ -167,6 +167,32 @@ const en = {
   busiestTime: "Busiest time",
   nowLine: "The line marks the current hour. ",
   basedOnPast: "Based on past days.",
+
+  // Redesign: network, forecast horizons, filters, tooltips
+  liveNetwork: "Live network",
+  stationsCount: (n: string): string => `${n} stations`,
+  freePointsLabel: "free charging points",
+  occupied: "Occupied",
+  unavailable: "Unavailable",
+  likelyFreeSummary: (n: string, a: Arrival): string =>
+    `${n} stations likely to have a free charger ${a === 60 ? "in 1 hour" : `in ${a} min`} (80% or more)`,
+  filters: "Filters",
+  fastChip: (kw: number): string => `Fast ${kw} kW+`,
+  atArrival: "On arrival",
+  horizonIn: (h: number): string => (h === 60 ? "in 1 hour" : `in ${h} min`),
+  forecastLoading: "Loading forecasts",
+  forecastsUnavailable: (error: string): string => `Forecasts unavailable (${error}).`,
+  noForecastStation: "No forecast: no charger is working at this station.",
+  forecastNote: "Forecasts cover any charger at the station; filters apply to live counts only.",
+  showOnMap: "Show on the map",
+  nowFree: (free: number, total: number): string => `${free} of ${total} free now`,
+  inService: "In service",
+  ofTheTimeShort: "of the time",
+  tipLive: (free: number, total: number): string => `${free}/${total} free`,
+  tipForecast: (v: string): string => `${v} chance on arrival`,
+  tipNoForecast: "No forecast",
+  toLight: "Switch to light mode",
+  toDark: "Switch to dark mode",
 };
 
 type Dict = typeof en;
@@ -322,6 +348,31 @@ const fr: Dict = {
   busiestTime: "Moment le plus chargé",
   nowLine: "La ligne marque l'heure actuelle. ",
   basedOnPast: "Calculé sur les jours passés.",
+
+  liveNetwork: "Réseau en direct",
+  stationsCount: (n) => `${n} stations`,
+  freePointsLabel: "bornes libres",
+  occupied: "Occupées",
+  unavailable: "Indisponibles",
+  likelyFreeSummary: (n, a) =>
+    `${n} stations auront probablement une borne libre ${a === 60 ? "dans 1 h" : `dans ${a} min`} (80 % ou plus)`,
+  filters: "Filtres",
+  fastChip: (kw) => `Rapides ${kw} kW+`,
+  atArrival: "À votre arrivée",
+  horizonIn: (h) => (h === 60 ? "dans 1 h" : `dans ${h} min`),
+  forecastLoading: "Chargement des prévisions",
+  forecastsUnavailable: (error) => `Prévisions indisponibles (${error}).`,
+  noForecastStation: "Pas de prévision : aucune borne ne fonctionne dans cette station.",
+  forecastNote: "Les prévisions portent sur toutes les bornes de la station ; les filtres ne s'appliquent qu'aux chiffres en direct.",
+  showOnMap: "Voir sur la carte",
+  nowFree: (free, total) => `${free} sur ${total} libres maintenant`,
+  inService: "En service",
+  ofTheTimeShort: "du temps",
+  tipLive: (free, total) => `${free}/${total} libres`,
+  tipForecast: (v) => `${v} de chance à l'arrivée`,
+  tipNoForecast: "Pas de prévision",
+  toLight: "Passer en mode clair",
+  toDark: "Passer en mode sombre",
 };
 
 const DICTS: Record<Lang, Dict> = { en, fr };

@@ -1,4 +1,4 @@
-// Key figures: each a figure and its label, in a 2 by 2 grid.
+// Live network card: free charging points across Paris, split into free, occupied and unavailable.
 import type { Arrival, Station } from "../lib/api";
 import { formatNumber, useLang } from "../lib/i18n";
 
@@ -11,69 +11,70 @@ type Props = {
   fastOnly: boolean;
 };
 
-function Stat({
-  label,
-  value,
-  detail,
-  share,
-  loading,
-}: {
-  label: string;
-  value: string;
-  detail?: string;
-  share?: number; // 0 to 1, drawn as a bar
-  loading: boolean;
-}) {
-  return (
-    <div className="stat">
-      <div className="stat__label">{label}</div>
-      {loading ? (
-        <div className="skeleton skeleton--value" />
-      ) : (
-        <div className="stat__value">
-          <span className="num">{value}</span>
-          {detail && <span className="stat__detail">{detail}</span>}
-        </div>
-      )}
-      {share !== undefined && !loading && (
-        <div className="meter" aria-hidden="true">
-          <div className="meter__fill" style={{ transform: `scaleX(${share})` }} />
-        </div>
-      )}
-    </div>
-  );
-}
-
-export default function StatsBar({ stations, loading, arrival, forecasts, forecastReady, fastOnly }: Props) {
+export default function StatsBar({ stations, loading, arrival, forecasts, forecastReady }: Props) {
   const { t, lang } = useLang();
-  const available = stations.reduce((n, s) => n + s.available, 0);
-  const total = stations.reduce((n, s) => n + s.total, 0);
-  const outOfService = stations.reduce((n, s) => n + s.out_of_service, 0);
-  const likely = stations.filter((s) => (forecasts.get(s.adresse) ?? 0) >= 0.8).length;
   const fmt = (n: number) => formatNumber(n, lang);
+  const free = stations.reduce((n, s) => n + s.available, 0);
+  const occupied = stations.reduce((n, s) => n + s.occupied, 0);
+  const unavailable = stations.reduce((n, s) => n + s.out_of_service, 0);
+  const total = free + occupied + unavailable || 1;
+  const likely = stations.filter((s) => (forecasts.get(s.adresse) ?? 0) >= 0.8).length;
+
+  const parts = [
+    { key: "free", n: free, label: t.available },
+    { key: "occupied", n: occupied, label: t.occupied },
+    { key: "unavailable", n: unavailable, label: t.unavailable },
+  ];
 
   return (
-    <section className="stats" aria-label={t.keyFigures}>
-      <Stat label={t.stationsLabel} value={fmt(stations.length)} detail={t.inParis} loading={loading} />
-      <Stat
-        label={t.availablePoints(fastOnly)}
-        value={fmt(available)}
-        detail={t.ofTotal(fmt(total))}
-        share={total ? available / total : 0}
-        loading={loading}
-      />
-      <Stat
-        label={t.totalPoints(fastOnly)}
-        value={fmt(total)}
-        detail={t.outOfServiceCount(fmt(outOfService))}
-        loading={loading}
-      />
-      <Stat
-        label={arrival === 0 ? t.likelyFreeNow : t.likelyFreeIn(arrival)}
-        value={arrival === 0 ? "–" : forecastReady ? fmt(likely) : "…"}
-        detail={arrival === 0 ? t.chooseArrival : forecastReady ? t.stationsAt80 : t.loadingPredictions}
-        loading={loading}
-      />
+    <section className="network" aria-label={t.keyFigures}>
+      <div className="network__head">
+        <span className="eyebrow">
+          <span className="pulse-dot" aria-hidden="true" /> {t.liveNetwork}
+        </span>
+        <span className="network__stations num">{loading ? "…" : t.stationsCount(fmt(stations.length))}</span>
+      </div>
+
+      {loading ? (
+        <div className="skeleton skeleton--network" />
+      ) : (
+        <>
+          <div className="network__figure">
+            <span className="network__big num">{fmt(free)}</span>
+            <span className="network__unit">
+              {t.freePointsLabel} <span className="num">/ {fmt(free + occupied + unavailable)}</span>
+            </span>
+          </div>
+          <div className="segbar" aria-hidden="true">
+            {parts.map(
+              (p) =>
+                p.n > 0 && (
+                  <span
+                    key={p.key}
+                    className={`segbar__part segbar__part--${p.key}`}
+                    style={{ flexGrow: p.n / total }}
+                  />
+                )
+            )}
+          </div>
+          <dl className="network__legend">
+            {parts.map((p) => (
+              <div key={p.key} className="network__item">
+                <dt>
+                  <span className={`dot dot--${p.key}`} aria-hidden="true" />
+                  {p.label}
+                </dt>
+                <dd className="num">{fmt(p.n)}</dd>
+              </div>
+            ))}
+          </dl>
+          {arrival !== 0 && (
+            <p className="network__forecast">
+              {forecastReady ? t.likelyFreeSummary(fmt(likely), arrival) : t.loadingPredictions}
+            </p>
+          )}
+        </>
+      )}
     </section>
   );
 }

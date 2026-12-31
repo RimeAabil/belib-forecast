@@ -8,11 +8,12 @@ import os
 import time
 from collections import Counter, defaultdict
 from datetime import UTC, datetime
+from typing import Annotated
 
 import pandas as pd
 import psycopg
 import requests
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 
 from belib_forecast.api.schemas import (
@@ -183,15 +184,21 @@ def reliability_label(share: float | None) -> str | None:
     return "often"
 
 
-def matches(spec: Spec | None, min_power: float | None, connector: str | None) -> bool:
-    """True if a point meets the driver's filters (no filter: every point)."""
-    if min_power is None and connector is None:
+def matches(
+    spec: Spec | None, min_power: float | None, connectors: list[str] | None
+) -> bool:
+    """True if a point meets the driver's filters (no filter: every point).
+
+    With several connectors, a point matches if it has at least one of them:
+    a driver whose car takes Type 2 or CCS can use either.
+    """
+    if min_power is None and not connectors:
         return True
     if spec is None:
         return False  # unknown specs: cannot promise the driver anything
     if min_power is not None and (spec.power_kw or 0) < min_power:
         return False
-    return connector is None or connector in spec.connectors
+    return not connectors or any(c in spec.connectors for c in connectors)
 
 
 def newest_model_from_db():
@@ -307,11 +314,16 @@ def list_arrondissements():
 
 
 @app.get("/stations", response_model=list[Station])
-def list_stations(min_power: float | None = None, connector: Connector | None = None):
+def list_stations(
+    min_power: float | None = None,
+    connector: Annotated[list[Connector] | None, Query()] = None,
+):
     """Stations with live availability, power and connectors.
 
     Optional filters: only count points with at least `min_power` kW and/or
-    the given `connector`. Stations with no matching point are left out.
+    one of the given connectors (repeat the parameter for several:
+    `?connector=Type 2&connector=CCS`). Stations with no matching point are
+    left out.
     """
     specs = get_specs()
     reliab = get_reliability()

@@ -56,9 +56,10 @@ export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T>
   return res.json() as Promise<T>;
 }
 
-export function stationsPath(connector: string, fastOnly: boolean): string {
+// Several connectors: ?connector=CCS&connector=Type%202 (a station matches if it has any of them)
+export function stationsPath(connectors: string[], fastOnly: boolean): string {
   const params = new URLSearchParams();
-  if (connector) params.set("connector", connector);
+  for (const c of connectors) params.append("connector", c);
   if (fastOnly) params.set("min_power", String(FAST_KW));
   const query = params.toString();
   return `/stations${query ? `?${query}` : ""}`;
