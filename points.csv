@@ -149,9 +149,9 @@ FR*V75*E9015*07*3,21 Rue Theophraste Renaudot 75015 Paris,15e Arrondissement,750
 FR*V75*E9016*01*1,77 Avenue de la Grande Armée 75016 Paris,16e Arrondissement,75056,48.876163,2.286403
 FR*V75*E9016*01*2,77 Avenue de la Grande Armée 75016 Paris,16e Arrondissement,75056,48.876163,2.286403
 FR*V75*E9016*01*3,77 Avenue de la Grande Armée 75016 Paris,16e Arrondissement,75056,48.876163,2.286403
-FR*V75*E9016*02*1,37 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.86851,2.295469
-FR*V75*E9016*02*2,37 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.86851,2.295469
-FR*V75*E9016*02*3,37 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.86851,2.295469
+FR*V75*E9016*02*1,,,,,
+FR*V75*E9016*02*2,,,,,
+FR*V75*E9016*02*3,,,,,
 FR*V75*E9016*03*1,101 Avenue Henri Martin 75016 Paris,16e Arrondissement,75056,48.8636,2.27153
 FR*V75*E9016*03*2,101 Avenue Henri Martin 75016 Paris,16e Arrondissement,75056,48.8636,2.27153
 FR*V75*E9016*03*3,101 Avenue Henri Martin 75016 Paris,16e Arrondissement,75056,48.8636,2.27153
@@ -640,10 +640,10 @@ FR*V75*EPX08*02*3,19 Rue du Chateaubriand 75008 Paris,08e Arrondissement,75056,4
 FR*V75*EPX08*02*4,19 Rue du Chateaubriand 75008 Paris,08e Arrondissement,75056,48.873478,2.3008885
 FR*V75*EPX08*02*5,19 Rue du Chateaubriand 75008 Paris,08e Arrondissement,75056,48.873478,2.3008885
 FR*V75*EPX08*02*6,19 Rue du Chateaubriand 75008 Paris,08e Arrondissement,75056,48.873478,2.3008885
-FR*V75*EPX08*05*1,42 Avenue de Friedland 75008 Paris,08e Arrondissement,75056,48.874165,2.2976358
-FR*V75*EPX08*05*2,42 Avenue de Friedland 75008 Paris,08e Arrondissement,75056,48.874165,2.2976358
-FR*V75*EPX08*05*3,42 Avenue de Friedland 75008 Paris,08e Arrondissement,75056,48.874165,2.2976358
-FR*V75*EPX08*05*4,42 Avenue de Friedland 75008 Paris,08e Arrondissement,75056,48.874165,2.2976358
+FR*V75*EPX08*05*1,,,,,
+FR*V75*EPX08*05*2,,,,,
+FR*V75*EPX08*05*3,,,,,
+FR*V75*EPX08*05*4,,,,,
 FR*V75*EPX08*06*1,46 Rue de Rome 75008 Paris,08e Arrondissement,75056,48.87839,2.3225684
 FR*V75*EPX08*06*2,46 Rue de Rome 75008 Paris,08e Arrondissement,75056,48.87839,2.3225684
 FR*V75*EPX08*06*3,46 Rue de Rome 75008 Paris,08e Arrondissement,75056,48.87839,2.3225684
@@ -708,8 +708,8 @@ FR*V75*EPX08*16*2,12 Avenue de Messine 75008 Paris,08e Arrondissement,75056,48.8
 FR*V75*EPX08*16*3,12 Avenue de Messine 75008 Paris,08e Arrondissement,75056,48.87593,2.314194
 FR*V75*EPX08*16*4,12 Avenue de Messine 75008 Paris,08e Arrondissement,75056,48.87593,2.314194
 FR*V75*EPX08*16*5,12 Avenue de Messine 75008 Paris,08e Arrondissement,75056,48.87593,2.314194
-FR*V75*EPX08*17*1,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
-FR*V75*EPX08*17*2,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
+FR*V75*EPX08*17*1,,,,,
+FR*V75*EPX08*17*2,,,,,
 FR*V75*EPX08*17*3,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
 FR*V75*EPX08*17*4,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
 FR*V75*EPX08*17*5,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
@@ -1507,12 +1507,12 @@ FR*V75*EPX16*05*3,112 Avenue de Versailles 75016 Paris,16e Arrondissement,75056,
 FR*V75*EPX16*05*4,112 Avenue de Versailles 75016 Paris,16e Arrondissement,75056,48.843792,2.2698932
 FR*V75*EPX16*05*5,112 Avenue de Versailles 75016 Paris,16e Arrondissement,75056,48.843792,2.2698932
 FR*V75*EPX16*05*6,112 Avenue de Versailles 75016 Paris,16e Arrondissement,75056,48.843792,2.2698932
-FR*V75*EPX16*06*1,63 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.87133,2.295196
-FR*V75*EPX16*06*2,63 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.87133,2.295196
-FR*V75*EPX16*06*3,63 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.87133,2.295196
-FR*V75*EPX16*06*4,63 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.87133,2.295196
-FR*V75*EPX16*06*5,63 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.87133,2.295196
-FR*V75*EPX16*06*6,63 Avenue d'Iéna 75016 Paris,16e Arrondissement,75056,48.87133,2.295196
+FR*V75*EPX16*06*1,,,,,
+FR*V75*EPX16*06*2,,,,,
+FR*V75*EPX16*06*3,,,,,
+FR*V75*EPX16*06*4,,,,,
+FR*V75*EPX16*06*5,,,,,
+FR*V75*EPX16*06*6,,,,,
 FR*V75*EPX16*07*1,2 square Tolstoï 75016 Paris,16e Arrondissement,75056,48.8531,2.261698
 FR*V75*EPX16*07*2,2 square Tolstoï 75016 Paris,16e Arrondissement,75056,48.8531,2.261698
 FR*V75*EPX16*07*3,2 square Tolstoï 75016 Paris,16e Arrondissement,75056,48.8531,2.261698
@@ -1575,11 +1575,11 @@ FR*V75*EPX16*18*3,157 Boulevard Murat 75016 Paris,16e Arrondissement,75056,48.83
 FR*V75*EPX16*18*4,157 Boulevard Murat 75016 Paris,16e Arrondissement,75056,48.8379,2.2628
 FR*V75*EPX16*18*5,157 Boulevard Murat 75016 Paris,16e Arrondissement,75056,48.8379,2.2628
 FR*V75*EPX16*18*6,157 Boulevard Murat 75016 Paris,16e Arrondissement,75056,48.8379,2.2628
-FR*V75*EPX16*19*1,1 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.8655,2.2996
-FR*V75*EPX16*19*2,1 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.8655,2.2996
-FR*V75*EPX16*19*3,1 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.8655,2.2996
-FR*V75*EPX16*19*4,1 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.8655,2.2996
-FR*V75*EPX16*19*5,1 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.8655,2.2996
+FR*V75*EPX16*19*1,,,,,
+FR*V75*EPX16*19*2,,,,,
+FR*V75*EPX16*19*3,,,,,
+FR*V75*EPX16*19*4,,,,,
+FR*V75*EPX16*19*5,,,,,
 FR*V75*EPX16*20*1,70 Avenue Henri Martin 75016 Paris,16e Arrondissement,75056,48.8646,2.2754
 FR*V75*EPX16*20*2,70 Avenue Henri Martin 75016 Paris,16e Arrondissement,75056,48.8646,2.2754
 FR*V75*EPX16*20*3,70 Avenue Henri Martin 75016 Paris,16e Arrondissement,75056,48.8646,2.2754
@@ -1646,11 +1646,11 @@ FR*V75*EPX16*30*4,137 Rue de la Pompe 75016 Paris,16e Arrondissement,75056,48.86
 FR*V75*EPX16*30*5,137 Rue de la Pompe 75016 Paris,16e Arrondissement,75056,48.867313,2.280347
 FR*V75*EPX16*30*6,137 Rue de la Pompe 75016 Paris,16e Arrondissement,75056,48.867313,2.280347
 FR*V75*EPX16*30*7,137 Rue de la Pompe 75016 Paris,16e Arrondissement,75056,48.867313,2.280347
-FR*V75*EPX16*31*1,59 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.869892,2.2976446
-FR*V75*EPX16*31*2,59 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.869892,2.2976446
-FR*V75*EPX16*31*3,59 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.869892,2.2976446
-FR*V75*EPX16*31*4,59 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.869892,2.2976446
-FR*V75*EPX16*31*5,59 Avenue Marceau 75016 Paris,16e Arrondissement,75056,48.869892,2.2976446
+FR*V75*EPX16*31*1,,,,,
+FR*V75*EPX16*31*2,,,,,
+FR*V75*EPX16*31*3,,,,,
+FR*V75*EPX16*31*4,,,,,
+FR*V75*EPX16*31*5,,,,,
 FR*V75*EPX16*32*1,5 Rue du Lieutenant-Colonel Déport 75016 Paris,16e Arrondissement,75056,48.83897,2.255749
 FR*V75*EPX16*32*2,5 Rue du Lieutenant-Colonel Déport 75016 Paris,16e Arrondissement,75056,48.83897,2.255749
 FR*V75*EPX16*32*3,5 Rue du Lieutenant-Colonel Déport 75016 Paris,16e Arrondissement,75056,48.83897,2.255749
