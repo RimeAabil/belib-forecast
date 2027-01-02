@@ -630,10 +630,10 @@ FR*V75*EPX07*52*3*1,81 Avenue Bosquet 75007 Paris,07e Arrondissement,75056,48.85
 FR*V75*EPX07*52*4*1,81 Avenue Bosquet 75007 Paris,07e Arrondissement,75056,48.85526,2.3055363
 FR*V75*EPX07*52*5*1,81 Avenue Bosquet 75007 Paris,07e Arrondissement,75056,48.85526,2.3055363
 FR*V75*EPX07*52*6*1,81 Avenue Bosquet 75007 Paris,07e Arrondissement,75056,48.85526,2.3055363
-FR*V75*EPX08*01*1,62 Rue Pierre Charron 75008 Paris,08e Arrondissement,75056,48.869644,2.3036203
-FR*V75*EPX08*01*2,62 Rue Pierre Charron 75008 Paris,08e Arrondissement,75056,48.869644,2.3036203
-FR*V75*EPX08*01*3,62 Rue Pierre Charron 75008 Paris,08e Arrondissement,75056,48.869644,2.3036203
-FR*V75*EPX08*01*4,62 Rue Pierre Charron 75008 Paris,08e Arrondissement,75056,48.869644,2.3036203
+FR*V75*EPX08*01*1,,,,,
+FR*V75*EPX08*01*2,,,,,
+FR*V75*EPX08*01*3,,,,,
+FR*V75*EPX08*01*4,,,,,
 FR*V75*EPX08*02*1,19 Rue du Chateaubriand 75008 Paris,08e Arrondissement,75056,48.873478,2.3008885
 FR*V75*EPX08*02*2,19 Rue du Chateaubriand 75008 Paris,08e Arrondissement,75056,48.873478,2.3008885
 FR*V75*EPX08*02*3,19 Rue du Chateaubriand 75008 Paris,08e Arrondissement,75056,48.873478,2.3008885
@@ -673,18 +673,18 @@ FR*V75*EPX08*10*4,69 Rue de Courcelles 75008 Paris,08e Arrondissement,75056,48.8
 FR*V75*EPX08*10*5,69 Rue de Courcelles 75008 Paris,08e Arrondissement,75056,48.87835,2.3044934
 FR*V75*EPX08*10*6,69 Rue de Courcelles 75008 Paris,08e Arrondissement,75056,48.87835,2.3044934
 FR*V75*EPX08*10*7,69 Rue de Courcelles 75008 Paris,08e Arrondissement,75056,48.87835,2.3044934
-FR*V75*EPX08*11*1,37 Rue la Boétie 75008 Paris,08e Arrondissement,75056,48.8737,2.314663
-FR*V75*EPX08*11*2,37 Rue la Boétie 75008 Paris,08e Arrondissement,75056,48.8737,2.314663
-FR*V75*EPX08*11*3,37 Rue la Boétie 75008 Paris,08e Arrondissement,75056,48.8737,2.314663
-FR*V75*EPX08*11*4,37 Rue la Boétie 75008 Paris,08e Arrondissement,75056,48.8737,2.314663
-FR*V75*EPX08*11*5,37 Rue la Boétie 75008 Paris,08e Arrondissement,75056,48.8737,2.314663
-FR*V75*EPX08*11*6,37 Rue la Boétie 75008 Paris,08e Arrondissement,75056,48.8737,2.314663
-FR*V75*EPX08*12*1,10 Rue de Berri 75008 Paris,08e Arrondissement,75056,48.872448,2.3041663
-FR*V75*EPX08*12*2,10 Rue de Berri 75008 Paris,08e Arrondissement,75056,48.872448,2.3041663
-FR*V75*EPX08*12*3,10 Rue de Berri 75008 Paris,08e Arrondissement,75056,48.872448,2.3041663
-FR*V75*EPX08*12*4,10 Rue de Berri 75008 Paris,08e Arrondissement,75056,48.872448,2.3041663
-FR*V75*EPX08*12*5,10 Rue de Berri 75008 Paris,08e Arrondissement,75056,48.872448,2.3041663
-FR*V75*EPX08*12*6,10 Rue de Berri 75008 Paris,08e Arrondissement,75056,48.872448,2.3041663
+FR*V75*EPX08*11*1,,,,,
+FR*V75*EPX08*11*2,,,,,
+FR*V75*EPX08*11*3,,,,,
+FR*V75*EPX08*11*4,,,,,
+FR*V75*EPX08*11*5,,,,,
+FR*V75*EPX08*11*6,,,,,
+FR*V75*EPX08*12*1,,,,,
+FR*V75*EPX08*12*2,,,,,
+FR*V75*EPX08*12*3,,,,,
+FR*V75*EPX08*12*4,,,,,
+FR*V75*EPX08*12*5,,,,,
+FR*V75*EPX08*12*6,,,,,
 FR*V75*EPX08*13*1,38 Rue François 1er 75008 Paris,08e Arrondissement,75056,48.86821,2.3046348
 FR*V75*EPX08*13*2,38 Rue François 1er 75008 Paris,08e Arrondissement,75056,48.86821,2.3046348
 FR*V75*EPX08*13*3,38 Rue François 1er 75008 Paris,08e Arrondissement,75056,48.86821,2.3046348
@@ -710,10 +710,10 @@ FR*V75*EPX08*16*4,12 Avenue de Messine 75008 Paris,08e Arrondissement,75056,48.8
 FR*V75*EPX08*16*5,12 Avenue de Messine 75008 Paris,08e Arrondissement,75056,48.87593,2.314194
 FR*V75*EPX08*17*1,,,,,
 FR*V75*EPX08*17*2,,,,,
-FR*V75*EPX08*17*3,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
-FR*V75*EPX08*17*4,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
-FR*V75*EPX08*17*5,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
-FR*V75*EPX08*17*6,2 Avenue Matignon 75008 Paris,08e Arrondissement,75056,48.87006,2.312597
+FR*V75*EPX08*17*3,,,,,
+FR*V75*EPX08*17*4,,,,,
+FR*V75*EPX08*17*5,,,,,
+FR*V75*EPX08*17*6,,,,,
 FR*V75*EPX08*19*1,43 Rue de Monceau 75008 Paris,08e Arrondissement,75056,48.877834,2.310832
 FR*V75*EPX08*19*2,43 Rue de Monceau 75008 Paris,08e Arrondissement,75056,48.877834,2.310832
 FR*V75*EPX08*19*3,43 Rue de Monceau 75008 Paris,08e Arrondissement,75056,48.877834,2.310832
@@ -1541,12 +1541,12 @@ FR*V75*EPX16*12*3,68 Avenue Mozart 75016 Paris,16e Arrondissement,75056,48.8534,
 FR*V75*EPX16*12*4,68 Avenue Mozart 75016 Paris,16e Arrondissement,75056,48.8534,2.2685
 FR*V75*EPX16*12*5,68 Avenue Mozart 75016 Paris,16e Arrondissement,75056,48.8534,2.2685
 FR*V75*EPX16*12*6,68 Avenue Mozart 75016 Paris,16e Arrondissement,75056,48.8534,2.2685
-FR*V75*EPX16*13*1,115 Avenue de Malakoff 75016 Paris,16e Arrondissement,75056,48.8735,2.2843
-FR*V75*EPX16*13*2,115 Avenue de Malakoff 75016 Paris,16e Arrondissement,75056,48.8735,2.2843
-FR*V75*EPX16*13*3,115 Avenue de Malakoff 75016 Paris,16e Arrondissement,75056,48.8735,2.2843
-FR*V75*EPX16*13*4,115 Avenue de Malakoff 75016 Paris,16e Arrondissement,75056,48.8735,2.2843
-FR*V75*EPX16*13*5,115 Avenue de Malakoff 75016 Paris,16e Arrondissement,75056,48.8735,2.2843
-FR*V75*EPX16*13*6,115 Avenue de Malakoff 75016 Paris,16e Arrondissement,75056,48.8735,2.2843
+FR*V75*EPX16*13*1,,,,,
+FR*V75*EPX16*13*2,,,,,
+FR*V75*EPX16*13*3,,,,,
+FR*V75*EPX16*13*4,,,,,
+FR*V75*EPX16*13*5,,,,,
+FR*V75*EPX16*13*6,,,,,
 FR*V75*EPX16*14*1,42 bis Avenue Georges Mandel 75016 Paris,16e Arrondissement,75056,48.864,2.2806
 FR*V75*EPX16*14*2,42 bis Avenue Georges Mandel 75016 Paris,16e Arrondissement,75056,48.864,2.2806
 FR*V75*EPX16*14*3,42 bis Avenue Georges Mandel 75016 Paris,16e Arrondissement,75056,48.864,2.2806
@@ -1803,12 +1803,12 @@ FR*V75*EPX17*23*3,28 Avenue de la Porte de Villiers 75017 Paris,17e Arrondisseme
 FR*V75*EPX17*23*4,28 Avenue de la Porte de Villiers 75017 Paris,17e Arrondissement,75056,48.885426,2.2849722
 FR*V75*EPX17*23*5,28 Avenue de la Porte de Villiers 75017 Paris,17e Arrondissement,75056,48.885426,2.2849722
 FR*V75*EPX17*23*6,28 Avenue de la Porte de Villiers 75017 Paris,17e Arrondissement,75056,48.885426,2.2849722
-FR*V75*EPX17*25*1,170 boulevard Pereire 75017 Paris,17e Arrondissement,75056,48.882423,2.2922037
-FR*V75*EPX17*25*2,170 boulevard Pereire 75017 Paris,17e Arrondissement,75056,48.882423,2.2922037
-FR*V75*EPX17*25*3,170 boulevard Pereire 75017 Paris,17e Arrondissement,75056,48.882423,2.2922037
-FR*V75*EPX17*25*4,170 boulevard Pereire 75017 Paris,17e Arrondissement,75056,48.882423,2.2922037
-FR*V75*EPX17*25*5,170 boulevard Pereire 75017 Paris,17e Arrondissement,75056,48.882423,2.2922037
-FR*V75*EPX17*25*6,170 boulevard Pereire 75017 Paris,17e Arrondissement,75056,48.882423,2.2922037
+FR*V75*EPX17*25*1,,,,,
+FR*V75*EPX17*25*2,,,,,
+FR*V75*EPX17*25*3,,,,,
+FR*V75*EPX17*25*4,,,,,
+FR*V75*EPX17*25*5,,,,,
+FR*V75*EPX17*25*6,,,,,
 FR*V75*EPX17*64*1*1,92 Bd des Batignolles 75017 Paris,17e Arrondissement,75056,48.881844,2.317593
 FR*V75*EPX17*64*2*1,92 Bd des Batignolles 75017 Paris,17e Arrondissement,75056,48.881844,2.317593
 FR*V75*EPX17*64*3*1,92 Bd des Batignolles 75017 Paris,17e Arrondissement,75056,48.881844,2.317593
